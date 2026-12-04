@@ -128,7 +128,7 @@ fun CompactChatbotSheet(
         when (event) {
           is AiStreamEvent.Metadata -> {
             meta = when (event.provider) {
-              AiProvider.PRIMARY_CLOUD -> if (event.liveSearchEnabled) "Primary Cloud AI + Live Search" else "Primary Cloud AI"
+              AiProvider.PRIMARY_CLOUD -> if (event.isLiveSearchGrounded) "Primary Cloud AI + Live Search" else "Primary Cloud AI"
               AiProvider.SECONDARY_CLOUD -> "Fallback Cloud AI (Offline Search)"
               AiProvider.OFFLINE -> "Offline"
             }
@@ -139,7 +139,7 @@ fun CompactChatbotSheet(
           }
 
           is AiStreamEvent.Delta -> {
-            accumulated += event.text
+            accumulated = event.accumulatedText
             val idx = messages.indexOfFirst { it.id == botMsgId }
             if (idx >= 0) {
               messages[idx] = messages[idx].copy(text = accumulated, metaLabel = meta)
@@ -150,7 +150,7 @@ fun CompactChatbotSheet(
             val idx = messages.indexOfFirst { it.id == botMsgId }
             if (idx >= 0) {
               messages[idx] = messages[idx].copy(
-                text = event.fullText.ifBlank { accumulated },
+                text = event.finalText.ifBlank { accumulated },
                 metaLabel = "$meta · <=200w",
               )
             }
