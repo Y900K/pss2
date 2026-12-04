@@ -1,0 +1,349 @@
+package com.aistudio.hrhandbook
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.aistudio.hrhandbook.ai.AiProvider
+import com.aistudio.hrhandbook.ai.AiStreamEvent
+import com.aistudio.hrhandbook.ai.RealtimeAiStreamClient
+import com.aistudio.hrhandbook.data.EncryptedKeyStore
+import com.aistudio.hrhandbook.data.HandbookQuizAndFlashcards
+import com.aistudio.hrhandbook.data.HandbookTocAndSearchIndex
+import com.aistudio.hrhandbook.data.NegativeMarkingMode
+import com.aistudio.hrhandbook.data.ReaderThemeMode
+import com.aistudio.hrhandbook.data.ReadingStateStore
+import com.aistudio.hrhandbook.data.ScrollMode
+import com.aistudio.hrhandbook.intel.DailyPsuIntelPrompt
+import com.aistudio.hrhandbook.intel.GitHubReleaseUpdater
+import com.aistudio.hrhandbook.ui.ReaderThemeFilters
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.time.LocalDate
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class HandbookReaderTests {
+
+  @Test
+  fun tocSectionsMapToValidPagesAndAll30PagesIndexed() {
+    val sections = HandbookTocAndSearchIndex.sections
+    assertEquals(16, sections.size)
+    assertEquals((1..16).toList(), sections.map { it.sectionNumber })
+
+    sections.forEach { sec ->
+      assertTrue("Section ${sec.sectionNumber} startPage invalid", sec.startPage in 1..30)
+      assertTrue("Section ${sec.sectionNumber} endPage invalid", sec.endPage in 1..30)
+      assertTrue("Section ${sec.sectionNumber} range inverted", sec.startPage <= sec.endPage)
+      assertEquals(sec.startPage - 1, sec.startPageIndex)
+      assertEquals(sec.endPage - 1, sec.endPageIndex)
+    }
+
+    val pages = HandbookTocAndSearchIndex.pages
+    assertEquals(30, pages.size)
+    assertEquals((1..30).toList(), pages.map { it.pageNumber })
+    pages.forEach { entry ->
+      assertTrue("Page ${entry.pageNumber} summary blank", entry.summaryText.isNotBlank())
+      assertTrue("Page ${entry.pageNumber} keywords empty", entry.keywords.isNotEmpty())
+    }
+
+    assertNull(HandbookTocAndSearchIndex.sectionForPage(1))
+    assertEquals(1, HandbookTocAndSearchIndex.sectionForPage(2)?.sectionNumber)
+    assertEquals(16, HandbookTocAndSearchIndex.sectionForPage(29)?.sectionNumber)
+    assertTrue(HandbookTocAndSearchIndex.sectionPillLabel(0).contains("Roadmap"))
+
+    val requiredQueries = listOf("Form 130", "₹25,000", "Accommodating", "S.O. 5109(E)", "₹60,765")
+    requiredQueries.forEach { query ->
+      val hits = HandbookTocAndSearchIndex.search(query)
+      assertTrue("Expected offline search hits for '$query'", hits.isNotEmpty())
+    }
+  }
+
+  @Test
+  fun quizAndFlashcardsAreMappedAndScoredAccurately() {
+    val flashcards = HandbookQuizAndFlashcards.flashcards
+    val mcqs = HandbookQuizAndFlashcards.mcqs
+    assertEquals(16, flashcards.size)
+    assertEquals(16, mcqs.size)
+
+    flashcards.forEach { card ->
+      assertTrue(card.sectionNumber in 1..16)
+      assertTrue(card.pageNumber in 1..30)
+      assertTrue(card.front.isNotBlank() && card.back.isNotBlank())
+    }
+    mcqs.forEach { q ->
+      assertTrue(q.sectionNumber in 1..16)
+      assertTrue(q.pageNumber in 1..30)
+      assertTrue(q.correctIndex in q.options.indices)
+    }
+
+    val sample = mcqs.take(4)
+    val answers = mapOf(
+      sample[0].id to sample[0].correctIndex,
+      sample[1].id to sample[1].correctIndex,
+      sample[2].id to (sample[2].correctIndex + 1) % sample[2].options.size,
+    )
+    val quarterNeg = HandbookQuizAndFlashcards.scoreQuiz(sample, answers, NegativeMarkingMode.PSU_QUARTER)
+    assertEquals(3, quarterNeg.attempted)
+    assertEquals(2, quarterNeg.correct)
+    assertEquals(1, quarterNeg.wrong)
+    assertEquals(1.75, quarterNeg.netScore, 0.001)
+    assertEquals(66, quarterNeg.accuracyPercent)
+
+    val zeroNeg = HandbookQuizAndFlashcards.scoreQuiz(sample, answers, NegativeMarkingMode.ZERO_NEGATIVE)
+    assertEquals(2.0, zeroNeg.netScore, 0.001)
+  }
+
+  @Test
+  fun realtimeAiSseParsingAnd200WordCapWork() = runTest {
+    val primaryLine =
+      """data: {"candidates":[{"content":{"parts":[{"text":"PF ceiling is ₹25,000."}]},"groundingMetadata":{"groundingChunks":[{"web":{"title":"EPFO Notification","uri":"https://epfindia.gov.in"}}]}}]}"""
+    val parsedPrimary = RealtimeAiStreamClient.parsePrimarySseLine(primaryLine)
+    assertNotNull(parsedPrimary)
+    assertEquals("PF ceiling is ₹25,000.", parsedPrimary?.text)
+    assertEquals(listOf("EPFO Notification - https://epfindia.gov.in"), parsedPrimary?.groundingSources)
+    assertNull(RealtimeAiStreamClient.parsePrimarySseLine("data: [DONE]"))
+    assertNull(RealtimeAiStreamClient.parsePrimarySseLine("event: ping"))
+
+    val secondaryLine = """data: {"choices":[{"delta":{"content":"Section 392 covers salary TDS."}}]}"""
+    assertEquals("Section 392 covers salary TDS.", RealtimeAiStreamClient.parseSecondarySseLine(secondaryLine))
+    assertNull(RealtimeAiStreamClient.parseSecondarySseLine("data: [DONE]"))
+
+    val longText = (1..260).joinToString(" ") { "word$it" }
+    val capped = RealtimeAiStreamClient.enforceWordLimit(longText, RealtimeAiStreamClient.MAX_WORDS)
+    assertEquals(200, RealtimeAiStreamClient.countWords(capped))
+    assertTrue(capped.endsWith("…"))
+
+    val shortText = "Short grounded answer."
+    assertEquals(shortText, RealtimeAiStreamClient.enforceWordLimit(shortText))
+
+    val client = RealtimeAiStreamClient()
+    val events = client.streamGroundedAnswer(
+      question = "What is the PF ceiling?",
+      activePageIndex = 12,
+      primaryApiKey = "",
+      secondaryApiKey = "",
+      today = LocalDate.of(2026, 12, 2),
+    ).toList()
+
+    val meta = events.filterIsInstance<AiStreamEvent.Metadata>().first()
+    assertEquals(AiProvider.OFFLINE, meta.provider)
+    assertFalse(meta.isLiveSearchGrounded)
+    val completed = events.filterIsInstance<AiStreamEvent.Completed>().first()
+    assertTrue(RealtimeAiStreamClient.countWords(completed.finalText) <= 200)
+  }
+
+  @Test
+  fun dailyPsuIntelCountdownsAndPromptParsingWork() {
+    val today = LocalDate.of(2026, 12, 2)
+    val countdowns = DailyPsuIntelPrompt.computeTargetCountdowns(today)
+    assertEquals(5, countdowns.size)
+
+    val exim = countdowns[0]
+    assertEquals(LocalDate.of(2026, 12, 11), exim.targetDate)
+    assertEquals(9L, exim.daysRemaining)
+    assertTrue(exim.statusLabel.contains("D-9"))
+
+    val bhel1 = countdowns[1]
+    assertEquals(LocalDate.of(2026, 12, 28), bhel1.targetDate)
+    assertEquals(26L, bhel1.daysRemaining)
+
+    val bhel2 = countdowns[2]
+    assertEquals(LocalDate.of(2027, 1, 27), bhel2.targetDate)
+    assertEquals(56L, bhel2.daysRemaining)
+
+    val prompt = DailyPsuIntelPrompt.buildLiveScanPrompt(today)
+    assertTrue(prompt.contains(DailyPsuIntelPrompt.NO_OPENINGS_OPENING_LINE))
+    assertTrue(prompt.contains("UGC NET Dec 2025"))
+    assertTrue(prompt.contains("UGC NET June 2026"))
+
+    val rawResponse = """
+      ${DailyPsuIntelPrompt.NO_OPENINGS_OPENING_LINE}
+
+      ## ${DailyPsuIntelPrompt.SECTION_1_HEADER}
+      Checked CPSE portals; excluded 1 apprentice notice.
+
+      ## ${DailyPsuIntelPrompt.SECTION_2_HEADER}
+      Exim Bank MT HR: D-9. BHEL ET&ST HR: D-26 / D-56.
+
+      ## ${DailyPsuIntelPrompt.SECTION_3_HEADER}
+      Form 130 replaces Form 16 under Income-tax Act 2025.
+    """.trimIndent()
+
+    val briefing = DailyPsuIntelPrompt.parseBriefingFromResponse(
+      rawText = rawResponse,
+      isLiveGrounded = true,
+      today = today,
+    )
+    assertEquals(DailyPsuIntelPrompt.NO_OPENINGS_OPENING_LINE, briefing.openingLine)
+    assertEquals(0, briefing.newOpeningsCount)
+    assertTrue(briefing.scanAndExclusions.contains("apprentice"))
+    assertTrue(briefing.targetTracker.contains("Exim Bank"))
+    assertTrue(briefing.conceptCheckpoint.contains("Form 130"))
+  }
+
+  @Test
+  fun githubReleaseUpdaterParsesLatestApkRelease() {
+    assertEquals("Y900K", GitHubReleaseUpdater.REPO_OWNER)
+    assertEquals("pss2", GitHubReleaseUpdater.REPO_NAME)
+    assertEquals("latest-apk", GitHubReleaseUpdater.RELEASE_TAG)
+
+    val sampleJson = """
+      {
+        "tag_name": "latest-apk",
+        "name": "HR Handbook 2026 v1.0.5",
+        "published_at": "2026-12-04T08:00:00Z",
+        "body": "Build 1.0.5 release",
+        "assets": [
+          {
+            "name": "HR-Handbook-2026-Universal.apk",
+            "browser_download_url": "https://github.com/Y900K/pss2/releases/download/latest-apk/HR-Handbook-2026-Universal.apk",
+            "size": 12345678
+          }
+        ]
+      }
+    """.trimIndent()
+
+    val info = GitHubReleaseUpdater.parseReleaseJson(sampleJson, currentVersionName = "1.0")
+    assertEquals("latest-apk", info.tagName)
+    assertEquals("HR-Handbook-2026-Universal.apk", info.apkName)
+    assertEquals(12345678L, info.apkSizeBytes)
+    assertTrue(info.isNewerAvailable)
+
+    val sameVersion = GitHubReleaseUpdater.parseReleaseJson(sampleJson, currentVersionName = "1.0.5")
+    assertFalse(sameVersion.isNewerAvailable)
+  }
+
+  @Test
+  fun colorMatrixFiltersGenerateValidMatricesForAllThemes() {
+    ReaderThemeMode.entries.forEach { mode ->
+      val values = ReaderThemeFilters.buildColorMatrixValues(mode)
+      assertEquals(20, values.size)
+      assertNotNull(ReaderThemeFilters.colorFilterFor(mode))
+      assertNotNull(ReaderThemeFilters.paletteFor(mode))
+    }
+
+    val paper = ReaderThemeFilters.buildColorMatrixValues(ReaderThemeMode.PAPER)
+    assertEquals(1f, paper[0], 0.001f)
+    assertEquals(1f, paper[6], 0.001f)
+    assertEquals(1f, paper[12], 0.001f)
+
+    val amoled = ReaderThemeFilters.buildColorMatrixValues(ReaderThemeMode.AMOLED_BLACK)
+    assertTrue(amoled[0] < 0f)
+    assertTrue(amoled[4] > 0f)
+  }
+
+  @Test
+  fun encryptedKeyStoreAndReadingStateStorePersistState() = runTest {
+    val keyStore = EncryptedKeyStore()
+    val secret = "test-api-key-2026-xyz"
+    val encrypted = keyStore.encrypt(secret)
+    assertTrue(encrypted.isNotBlank())
+    assertNotEquals(secret, encrypted)
+    assertEquals(secret, keyStore.decrypt(encrypted))
+    assertEquals("", keyStore.encrypt("   "))
+    assertEquals("", keyStore.decrypt(""))
+
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val store = ReadingStateStore(context)
+    store.setLastPage(14)
+    store.markPageRead(14)
+    store.toggleBookmark(14)
+    store.setPageNote(14, "Check ₹25,000 PF ceiling")
+    store.setThemeMode(ReaderThemeMode.AMOLED_BLACK)
+    store.setWarmDimmer(0.25f)
+    store.setSafeGutterDp(20)
+    store.setScrollMode(ScrollMode.SINGLE_PAGE)
+    store.recordQuizResult(correct = 8, total = 10, today = LocalDate.of(2026, 12, 4))
+    store.savePrimaryAiApiKey("primary-test-key")
+    store.saveSecondaryAiApiKey("secondary-test-key")
+
+    val state = store.state.first()
+    assertEquals(14, state.lastPage)
+    assertTrue(14 in state.readPages)
+    assertTrue(14 in state.bookmarks)
+    assertEquals("Check ₹25,000 PF ceiling", state.pageNotes[14])
+    assertEquals(ReaderThemeMode.AMOLED_BLACK, state.themeMode)
+    assertEquals(0.25f, state.warmDimmer, 0.001f)
+    assertEquals(20, state.safeGutterDp)
+    assertEquals(ScrollMode.SINGLE_PAGE, state.scrollMode)
+    assertEquals(80, state.quizAccuracyPercent)
+    assertTrue(state.hasCustomPrimaryAiKey)
+    assertTrue(state.hasCustomSecondaryAiKey)
+    assertEquals("primary-test-key", store.getPrimaryAiApiKey())
+    assertEquals("secondary-test-key", store.getSecondaryAiApiKey())
+  }
+
+  @Test
+  fun zeroOutdatedContentAndZeroBrandDisclosureAudit() {
+    // 1. Check in-memory Handbook index and Quiz/Flashcards for outdated figures
+    val allTexts = buildList {
+      HandbookTocAndSearchIndex.sections.forEach {
+        add(it.title)
+        add(it.subtitle)
+      }
+      HandbookTocAndSearchIndex.pages.forEach {
+        add(it.summaryText)
+        addAll(it.keywords)
+      }
+      HandbookQuizAndFlashcards.flashcards.forEach {
+        add(it.front)
+        add(it.back)
+      }
+      HandbookQuizAndFlashcards.mcqs.forEach {
+        add(it.question)
+        add(it.explanation)
+      }
+    }
+
+    allTexts.forEach { text ->
+      assertFalse("Outdated 'upcoming Labour Code' in: $text", text.contains("upcoming Labour Code", ignoreCase = true))
+      assertFalse("Outdated '₹15,000' ceiling in: $text", text.contains("₹15,000"))
+      if (text.contains("Form 16")) {
+        assertTrue(
+          "Form 16 may only appear when explaining replacement by Form 130: $text",
+          text.contains("replaces Form 16", ignoreCase = true) ||
+            text.contains("replaced Form 16", ignoreCase = true),
+        )
+      }
+    }
+
+    // 2. Check VisualConceptSheet.kt and HandbookTocAndSearchIndex.kt on disk if present
+    val candidateRoots = listOf(File("."), File("..")).map { it.canonicalFile }
+    val repoRoot = candidateRoots.firstOrNull { File(it, "app/src/main/java").isDirectory }
+    if (repoRoot != null) {
+      val visualSheet = File(repoRoot, "app/src/main/java/com/aistudio/hrhandbook/ui/VisualConceptSheet.kt")
+      val tocIndex = File(repoRoot, "app/src/main/java/com/aistudio/hrhandbook/data/HandbookTocAndSearchIndex.kt")
+      listOf(visualSheet, tocIndex).forEach { file ->
+        assertTrue("Missing ${file.path}", file.exists())
+        val content = file.readText()
+        assertFalse("Outdated 'upcoming Labour Code' in ${file.name}", content.contains("upcoming Labour Code", ignoreCase = true))
+        assertFalse("Outdated '₹15,000' in ${file.name}", content.contains("₹15,000"))
+        assertFalse("Outdated SMART 'Reliable' in ${file.name}", content.contains("\"Reliable\""))
+      }
+
+      // 3. Brand/device/provider disclosure audit across all non-binary project files
+      val forbiddenPattern = String(
+        java.util.Base64.getDecoder().decode("bW90b3JvbGF8ZWRnZTcwfGVkZ2UgNzB8ZWRnZV83MHxnZW1pbml8bnZpZGlh"),
+      )
+      val forbiddenRegex = Regex(forbiddenPattern, RegexOption.IGNORE_CASE)
+      val sourceRoot = File(repoRoot, "app/src/main")
+      sourceRoot.walkTopDown()
+        .filter { it.isFile && it.extension in setOf("kt", "xml", "kts", "toml", "yml", "ps1") }
+        .forEach { file ->
+          val text = file.readText()
+          assertFalse("Forbidden brand/provider token in ${file.name}", forbiddenRegex.containsMatchIn(text))
+        }
+    }
+  }
+}
