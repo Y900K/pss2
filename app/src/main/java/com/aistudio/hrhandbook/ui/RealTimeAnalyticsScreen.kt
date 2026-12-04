@@ -1,6 +1,9 @@
 package com.aistudio.hrhandbook.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -23,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,16 +54,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aistudio.hrhandbook.ai.RealtimeAiStreamClient
+import com.aistudio.hrhandbook.ai.WeakAreaVideoSuggestion
 import com.aistudio.hrhandbook.data.ExamTrack
 import com.aistudio.hrhandbook.data.HandbookPart
 import com.aistudio.hrhandbook.data.HandbookTocAndSearchIndex
 import com.aistudio.hrhandbook.data.MockHistoryPoint
 import com.aistudio.hrhandbook.data.ReaderPreferencesState
 import com.aistudio.hrhandbook.intel.DailyPsuIntelPrompt
+import kotlinx.coroutines.launch
+import java.net.URLEncoder
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
@@ -71,6 +81,9 @@ import kotlin.math.roundToInt
 fun RealTimeAnalyticsScreen(
   state: ReaderPreferencesState,
   palette: ReaderThemePalette,
+  aiClient: RealtimeAiStreamClient,
+  primaryApiKey: String,
+  secondaryApiKey: String,
   onOpenSidebar: () -> Unit,
   onExamTrackChange: (ExamTrack) -> Unit,
   onLogMockAttempt: (label: String, examCode: String, score: Float, maxScore: Float, wrongCount: Int, totalAttempted: Int) -> Unit,
@@ -271,6 +284,20 @@ fun RealTimeAnalyticsScreen(
           }
         }
 
+        // 3b. Score Forecast & Improvement Suggestions Engine + Weak-Area YouTube Video Finder
+        item {
+          ScoreForecastAndCoachingCard(
+            state = state,
+            filteredHistory = filteredHistory,
+            avgPct = avgPct,
+            avgNegLoss = avgNegLoss,
+            aiClient = aiClient,
+            primaryApiKey = primaryApiKey,
+            secondaryApiKey = secondaryApiKey,
+            palette = palette,
+          )
+        }
+
         // 4. Live Target Exam Countdowns
         items(countdowns, key = { "${it.organization}_${it.role}" }) { item ->
           Surface(
@@ -319,6 +346,221 @@ fun RealTimeAnalyticsScreen(
         showLogDialog = false
       },
     )
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ScoreForecastAndCoachingCard(
+  state: ReaderPreferencesState,
+  filteredHistory: List<MockHistoryPoint>,
+  avgPct: Int,
+  avgNegLoss: Float,
+  aiClient: RealtimeAiStreamClient,
+  primaryApiKey: String,
+  secondaryApiKey: String,
+  palette: ReaderThemePalette,
+) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  val weakTopics = remember {
+    listOf(
+      "Quant DI & Speed Math",
+      "OD, Groupthink & Change",
+      "4 Labour Codes & PF 25k",
+      "Accounting & Capital Exp",
+    )
+  }
+  var selectedWeakTopic by remember { mutableStateOf(weakTopics.first()) }
+  var isLoadingVideos by remember { mutableStateOf(false) }
+  var videoSuggestions by remember { mutableStateOf<List<WeakAreaVideoSuggestion>>(emptyList()) }
+  var videoStatusNote by remember { mutableStateOf("") }
+  val track = state.selectedExamTrack
+  val targetCutoffPct = if (track == ExamTrack.NTPC_CIL_AAI) 80 else 72
+  val recentPct = if (filteredHistory.isNotEmpty()) {
+    val last = filteredHistory.last()
+    ((last.score / last.maxScore) * 100f).roundToInt().coerceIn(0, 100)
+  } else {
+    state.quizAccuracyPercent
+  }
+  val trendDelta = if (filteredHistory.size >= 2) {
+    val prev = filteredHistory[filteredHistory.size - 2]
+    val prevPct = ((prev.score / prev.maxScore) * 100f).roundToInt()
+    recentPct - prevPct
+  } else {
+    0
+  }
+  val readRatio = (state.readPagesCount / HandbookTocAndSearchIndex.TOTAL_PAGES.toFloat()).coerceIn(0f, 1f)
+  val basePct = if (filteredHistory.isEmpty()) 49 else ((recentPct * 0.65f) + (avgPct * 0.35f)).roundToInt()
+  val projectedPct = (basePct + (readRatio * 12f).roundToInt() + (trendDelta / 3)).coerceIn(35, 96)
+  val projectedMarks = ((projectedPct / 100f) * track.totalQuestions).roundToInt()
+  val cutoffMarks = ((targetCutoffPct / 100f) * track.totalQuestions).roundToInt()
+  val recoverableMarks = (avgNegLoss * 0.65f).let { if (it <= 0f) 4.25f else it }
+
+  val suggestions = buildList {
+    if (state.readPagesCount < HandbookTocAndSearchIndex.TOTAL_PAGES) {
+      val remaining = HandbookTocAndSearchIndex.TOTAL_PAGES - state.readPagesCount
+      add("Finish $remaining unread handbook pages (Parts A–E) to unlock +${((1f - readRatio) * 12f).roundToInt()}% forecast lift.")
+    }
+    if (avgNegLoss >= 2.0f || filteredHistory.isEmpty()) {
+      add("Cut -0.25 blind guesses: tightening from 27 wrong to <=10 recovers ~${String.format("%.2f", recoverableMarks)} net marks/paper.")
+    }
+    if (state.seenQuestionIds.size < 20) {
+      add("Clear unseen MCQs & tap 'AI Quiz (5 Qs)' in Tutor on weak chapters (${state.seenQuestionIds.size} unique Qs done).")
+    } else {
+      add("Strong unique-question volume (${state.seenQuestionIds.size} seen). Focus on CONCOR Key (49.25) Re-Attempt drill & BHEL Quant/OD.")
+    }
+    if (track == ExamTrack.NTPC_CIL_AAI) {
+      add("0-Negative Rule (CIL/AAI/NTPC): attempt 100% of questions — never leave any blank.")
+    } else {
+      add("${track.shortLabel} Strategy (-0.25 Neg): target 78–84% attempts with >=85% accuracy to beat $cutoffMarks/${track.totalQuestions} cutoff.")
+    }
+  }
+
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = palette.accentContainer.copy(alpha = 0.45f),
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(14.dp)) {
+      Row(
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Text(
+          text = "Score Forecast & Coaching (${track.shortLabel})",
+          fontSize = 14.sp,
+          fontWeight = FontWeight.Bold,
+          color = palette.onSurface,
+        )
+        CompactBadge(
+          text = if (trendDelta >= 0) "+$trendDelta% trend" else "$trendDelta% trend",
+          palette = palette,
+        )
+      }
+      Text(
+        text = "Projected Score: $projectedMarks / ${track.totalQuestions} ($projectedPct%) · Safe Cutoff: $cutoffMarks ($targetCutoffPct%)",
+        fontSize = 12.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = palette.accent,
+      )
+      Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = palette.surfaceVariant,
+        modifier = Modifier.fillMaxWidth().height(10.dp),
+      ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+          val w = size.width * (projectedPct / 100f).coerceIn(0f, 1f)
+          drawRect(color = palette.accent, size = Size(w, size.height))
+          val cutX = size.width * (targetCutoffPct / 100f).coerceIn(0f, 1f)
+          drawLine(
+            color = Color(0xFFD93025),
+            start = Offset(cutX, 0f),
+            end = Offset(cutX, size.height),
+            strokeWidth = 4f,
+          )
+        }
+      }
+      Text(
+        text = "Actionable Improvement Plan:",
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold,
+        color = palette.onSurface,
+      )
+      suggestions.forEach { tip ->
+        Text(
+          text = "• $tip",
+          fontSize = 11.5.sp,
+          lineHeight = 16.sp,
+          color = palette.onSurface,
+        )
+      }
+
+      Spacer(Modifier.height(4.dp))
+      Text(
+        text = "Weak-Area YouTube Video Finder (${if (primaryApiKey.isNotBlank() || secondaryApiKey.isNotBlank()) "Saved AI Key Active" else "Search Link Mode"})",
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold,
+        color = palette.onSurface,
+      )
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        weakTopics.forEach { topic ->
+          FilterChip(
+            selected = selectedWeakTopic == topic,
+            onClick = { selectedWeakTopic = topic },
+            label = { Text(topic, fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+          )
+        }
+      }
+      Button(
+        enabled = !isLoadingVideos,
+        onClick = {
+          scope.launch {
+            isLoadingVideos = true
+            videoStatusNote = ""
+            aiClient.suggestWeakAreaVideos(
+              weakArea = selectedWeakTopic,
+              examTrackLabel = track.label,
+              primaryApiKey = primaryApiKey,
+              secondaryApiKey = secondaryApiKey,
+            ).onSuccess { list ->
+              videoSuggestions = list
+              videoStatusNote = "Found ${list.size} AI-curated YouTube study videos for $selectedWeakTopic"
+            }.onFailure { err ->
+              val q = URLEncoder.encode("$selectedWeakTopic ${track.shortLabel} PSU HR", "UTF-8")
+              videoSuggestions = listOf(
+                WeakAreaVideoSuggestion(
+                  title = "YouTube Search: $selectedWeakTopic (${track.shortLabel})",
+                  channelOrFocus = "Direct YouTube Search",
+                  youtubeUrl = "https://www.youtube.com/results?search_query=$q",
+                  whyHelpful = "Direct search fallback (${err.message ?: "offline"}).",
+                ),
+              )
+              videoStatusNote = "Opened YouTube search fallback (${err.message ?: "no AI key"})"
+            }
+            isLoadingVideos = false
+          }
+        },
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Text(
+          text = if (isLoadingVideos) "Finding YouTube Videos…" else "Suggest YouTube Videos ($selectedWeakTopic)",
+          maxLines = 1,
+          softWrap = false,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+      if (videoStatusNote.isNotBlank()) {
+        Text(videoStatusNote, fontSize = 11.sp, color = palette.accent)
+      }
+      videoSuggestions.forEach { vid ->
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = palette.surface,
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable {
+              context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(vid.youtubeUrl)))
+            },
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(10.dp),
+          ) {
+            Icon(Icons.Default.PlayCircleOutline, contentDescription = null, tint = palette.accent)
+            Column(modifier = Modifier.weight(1f)) {
+              Text(vid.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.onSurface)
+              Text("${vid.channelOrFocus} · ${vid.whyHelpful}", fontSize = 11.sp, color = palette.onSurfaceMuted)
+            }
+          }
+        }
+      }
+    }
   }
 }
 

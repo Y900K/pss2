@@ -6,6 +6,8 @@ import com.aistudio.hrhandbook.ai.AiProvider
 import com.aistudio.hrhandbook.ai.AiStreamEvent
 import com.aistudio.hrhandbook.ai.RealtimeAiStreamClient
 import com.aistudio.hrhandbook.data.BhelCompleteSyllabusCatalog
+import com.aistudio.hrhandbook.data.ChatSavedMessage
+import com.aistudio.hrhandbook.data.ChatSessionRecord
 import com.aistudio.hrhandbook.data.ConcorPastPaperCatalog
 import com.aistudio.hrhandbook.data.EncryptedKeyStore
 import com.aistudio.hrhandbook.data.HandbookQuizAndFlashcards
@@ -448,5 +450,51 @@ class HandbookReaderTests {
       }
       assertTrue("Empty explanation for Q.${item.qNumber}", item.explanation.isNotBlank())
     }
+  }
+
+  @Test
+  fun seenQuestionsChatHistoryAndBackupRoundTripWork() = runTest {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val store = ReadingStateStore(context)
+
+    store.markQuestionsSeen(setOf("q_01", "q_02"))
+    var current = store.state.first()
+    assertTrue("q_01" in current.seenQuestionIds)
+    assertTrue("q_02" in current.seenQuestionIds)
+
+    val session = ChatSessionRecord(
+      id = 901L,
+      title = "PF ceiling 25k check",
+      pageNumber = 12,
+      updatedAtIso = "2026-12-04",
+      messages = listOf(
+        ChatSavedMessage(1L, true, "What is PF ceiling?"),
+        ChatSavedMessage(2L, false, "₹25,000 from 17 Sep 2026.", "Primary Cloud AI"),
+      ),
+    )
+    store.saveChatSession(session)
+    current = store.state.first()
+    assertTrue(current.chatSessions.any { it.id == 901L && it.messages.size == 2 })
+
+    val backup = store.exportProgressBackupJson()
+    store.resetSeenQuestions()
+    store.deleteChatSession(901L)
+    current = store.state.first()
+    assertFalse("q_01" in current.seenQuestionIds)
+    assertFalse(current.chatSessions.any { it.id == 901L })
+
+    val restored = store.importProgressBackupJson(backup)
+    assertTrue(restored.isSuccess)
+    current = store.state.first()
+    assertTrue("q_01" in current.seenQuestionIds)
+    assertTrue(current.chatSessions.any { it.id == 901L })
+  }
+
+  @Test
+  fun parsePrimarySseLineSkipsThoughtParts() {
+    val json = """data: {"candidates":[{"content":{"parts":[{"thought":true,"text":"internal"},{"text":"Visible answer"}]}}]}"""
+    val parsed = RealtimeAiStreamClient.parsePrimarySseLine(json)
+    assertNotNull(parsed)
+    assertEquals("Visible answer", parsed?.text)
   }
 }

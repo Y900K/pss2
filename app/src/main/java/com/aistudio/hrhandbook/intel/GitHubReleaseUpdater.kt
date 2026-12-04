@@ -6,6 +6,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 
 data class ReleaseUpdateInfo(
@@ -130,6 +132,60 @@ class GitHubReleaseUpdater(
           error("GitHub API HTTP ${response.code}")
         }
         parseReleaseJson(raw, currentVersionName)
+      }
+    }
+  }
+
+  /**
+   * Streams the release APK directly to [targetFile] so Android can perform an in-place
+   * update without losing DataStore analytics, keys, or study progress.
+   */
+  suspend fun downloadApkToFile(
+    downloadUrl: String,
+    targetFile: File,
+    onProgress: (Int) -> Unit = {},
+  ): Result<File> = withContext(Dispatchers.IO) {
+    runCatching {
+      targetFile.parentFile?.mkdirs()
+      val request = Request.Builder()
+        .url(downloadUrl)
+        .addHeader("User-Agent", "HRHandbookReader/${BuildConfig.VERSION_NAME}")
+        .build()
+
+      httpClient.newCall(request).execute().use { response ->
+        if (!response.isSuccessful) {
+          error("APK download failed: HTTP ${response.code}")
+        }
+        val body = response.body ?: error("Empty APK response body")
+        val total = body.contentLength()
+        val tempFile = File(targetFile.parentFile, "${targetFile.name}.part")
+        body.byteStream().use { input ->
+          FileOutputStream(tempFile).use { output ->
+            val buf = ByteArray(16 * 1024)
+            var downloaded = 0L
+            var lastPct = -1
+            while (true) {
+              val read = input.read(buf)
+              if (read <= 0) break
+              output.write(buf, 0, read)
+              downloaded += read
+              if (total > 0L) {
+                val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                if (pct != lastPct) {
+                  lastPct = pct
+                  onProgress(pct)
+                }
+              }
+            }
+          }
+        }
+        if (targetFile.exists()) targetFile.delete()
+        if (!tempFile.renameTo(targetFile)) {
+          tempFile.copyTo(targetFile, overwrite = true)
+          tempFile.delete()
+        }
+        onProgress(100)
+        targetFile
       }
     }
   }

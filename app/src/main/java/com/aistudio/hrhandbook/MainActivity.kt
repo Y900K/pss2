@@ -196,6 +196,8 @@ class MainActivity : ComponentActivity() {
                       stateStore.setMorningSchedule(enabled, state.morningHour, state.morningMinute)
                     }
                   },
+                  onExportBackup = { stateStore.exportProgressBackupJson() },
+                  onImportBackup = { json -> stateStore.importProgressBackupJson(json) },
                 )
               }
 
@@ -233,6 +235,7 @@ class MainActivity : ComponentActivity() {
                 FlashcardsAndQuizScreen(
                   activeSectionNumber = sec,
                   selectedExamTrack = state.selectedExamTrack,
+                  seenQuestionIds = state.seenQuestionIds,
                   palette = palette,
                   onOpenSidebar = { scope.launch { drawerState.open() } },
                   onRecordMockAttempt = { label, examCode, score, maxScore, acc, negLoss, correct, total ->
@@ -249,6 +252,12 @@ class MainActivity : ComponentActivity() {
                       )
                     }
                   },
+                  onMarkQuestionsSeen = { ids ->
+                    scope.launch { stateStore.markQuestionsSeen(ids) }
+                  },
+                  onResetSeenQuestions = {
+                    scope.launch { stateStore.resetSeenQuestions() }
+                  },
                   onJumpToPage = { pageIdx ->
                     activeDestination = AppDestination.PDF_READER
                     activePageIndex = pageIdx
@@ -261,6 +270,9 @@ class MainActivity : ComponentActivity() {
                 RealTimeAnalyticsScreen(
                   state = state,
                   palette = palette,
+                  aiClient = aiClient,
+                  primaryApiKey = primaryKey,
+                  secondaryApiKey = secondaryKey,
                   onOpenSidebar = { scope.launch { drawerState.open() } },
                   onExamTrackChange = { track -> scope.launch { stateStore.setSelectedExamTrack(track) } },
                   onLogMockAttempt = { label, examCode, score, maxScore, wrong, total ->
@@ -310,6 +322,8 @@ class MainActivity : ComponentActivity() {
                       stateStore.setMorningSchedule(enabled, state.morningHour, state.morningMinute)
                     }
                   },
+                  onExportBackup = { stateStore.exportProgressBackupJson() },
+                  onImportBackup = { json -> stateStore.importProgressBackupJson(json) },
                 )
               }
             }
@@ -334,10 +348,34 @@ class MainActivity : ComponentActivity() {
           if (showChatSheet) {
             CompactChatbotSheet(
               activePageIndex = activePageIndex,
+              selectedExamTrack = state.selectedExamTrack,
               palette = palette,
               aiClient = aiClient,
               primaryApiKey = primaryKey,
               secondaryApiKey = secondaryKey,
+              savedSessions = state.chatSessions,
+              seenQuestionIds = state.seenQuestionIds,
+              onSaveChatSession = { session ->
+                scope.launch { stateStore.saveChatSession(session) }
+              },
+              onDeleteChatSession = { sessionId ->
+                scope.launch { stateStore.deleteChatSession(sessionId) }
+              },
+              onRecordAiQuizAttempt = { label, examCode, score, maxScore, acc, negLoss, correct, total, questionIds ->
+                scope.launch {
+                  stateStore.markQuestionsSeen(questionIds)
+                  stateStore.recordMockAttempt(
+                    label = label,
+                    examCode = examCode,
+                    score = score,
+                    maxScore = maxScore,
+                    accuracyPct = acc,
+                    negativeLoss = negLoss,
+                    correctCount = correct,
+                    answeredCount = total,
+                  )
+                }
+              },
               onOpenSettings = {
                 showChatSheet = false
                 activeDestination = AppDestination.AI_SETTINGS

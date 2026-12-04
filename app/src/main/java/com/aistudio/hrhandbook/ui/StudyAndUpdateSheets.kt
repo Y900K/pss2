@@ -74,9 +74,12 @@ import java.time.LocalDate
 fun FlashcardsAndQuizScreen(
   activeSectionNumber: Int,
   selectedExamTrack: ExamTrack,
+  seenQuestionIds: Set<String>,
   palette: ReaderThemePalette,
   onOpenSidebar: () -> Unit,
   onRecordMockAttempt: (label: String, examCode: String, score: Float, maxScore: Float, accuracyPct: Int, negativeLoss: Float, correct: Int, total: Int) -> Unit,
+  onMarkQuestionsSeen: (Set<String>) -> Unit,
+  onResetSeenQuestions: () -> Unit,
   onJumpToPage: (Int) -> Unit,
 ) {
   var tab by remember { mutableIntStateOf(0) } // 0 = Flashcards, 1 = Practice Quiz, 2 = CONCOR Past Key
@@ -96,6 +99,7 @@ fun FlashcardsAndQuizScreen(
   }
   val selectedAnswers = remember { mutableStateMapOf<String, Int>() }
   var quizSubmitted by remember { mutableStateOf(false) }
+  var quizRound by remember { mutableIntStateOf(0) }
 
   val cards = remember(filterSectionOnly, activeSectionNumber) {
     val list = HandbookQuizAndFlashcards.flashcardsForSection(
@@ -103,11 +107,14 @@ fun FlashcardsAndQuizScreen(
     )
     list.ifEmpty { HandbookQuizAndFlashcards.flashcards }
   }
-  val mcqs = remember(filterSectionOnly, activeSectionNumber) {
+  val allSectionMcqs = remember(filterSectionOnly, activeSectionNumber) {
     val list = HandbookQuizAndFlashcards.mcqsForSection(
       if (filterSectionOnly) activeSectionNumber else null,
     )
     list.ifEmpty { HandbookQuizAndFlashcards.mcqs }
+  }
+  val mcqs = remember(allSectionMcqs, seenQuestionIds, quizRound) {
+    allSectionMcqs.filter { it.id !in seenQuestionIds }.shuffled()
   }
 
   Surface(
@@ -261,8 +268,36 @@ fun FlashcardsAndQuizScreen(
               label = { Text(mode.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
             )
           }
+          CompactBadge("Unseen ${mcqs.size}/${allSectionMcqs.size}", palette)
         }
         Spacer(Modifier.height(8.dp))
+        if (mcqs.isEmpty()) {
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = palette.accentContainer,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              Text(
+                text = "All ${allSectionMcqs.size} questions in this pool have been attempted with zero repeats!",
+                fontSize = (13.5f * textScale).sp,
+                fontWeight = FontWeight.Bold,
+                color = palette.onAccentContainer,
+              )
+              Button(
+                onClick = {
+                  selectedAnswers.clear()
+                  quizSubmitted = false
+                  quizRound++
+                  onResetSeenQuestions()
+                },
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Text("Start Fresh Shuffled Round", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+              }
+            }
+          }
+        } else {
         LazyColumn(
           verticalArrangement = Arrangement.spacedBy(10.dp),
           modifier = Modifier
@@ -341,10 +376,11 @@ fun FlashcardsAndQuizScreen(
                 onClick = {
                   selectedAnswers.clear()
                   quizSubmitted = false
+                  quizRound++
                 },
                 modifier = Modifier.fillMaxWidth(),
               ) {
-                Text("Reset Quiz", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                Text("Next Unseen Set", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
               }
             } else {
               Button(
@@ -352,6 +388,7 @@ fun FlashcardsAndQuizScreen(
                   val summary = HandbookQuizAndFlashcards.scoreQuiz(mcqs, selectedAnswers, markingMode)
                   quizSubmitted = true
                   if (summary.attempted > 0) {
+                    onMarkQuestionsSeen(selectedAnswers.keys.toSet())
                     val negLoss = if (markingMode == NegativeMarkingMode.PSU_QUARTER) summary.wrong * 0.25f else 0f
                     onRecordMockAttempt(
                       if (filterSectionOnly) "Sec $activeSectionNumber Drill" else "${selectedExamTrack.shortLabel} Quiz",
@@ -371,6 +408,7 @@ fun FlashcardsAndQuizScreen(
               }
             }
           }
+        }
         }
       } else {
         ConcorPastPaperReviewContent(

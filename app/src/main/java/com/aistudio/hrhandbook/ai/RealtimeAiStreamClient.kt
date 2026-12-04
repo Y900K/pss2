@@ -54,6 +54,21 @@ data class PrimarySseChunk(
   val groundingSources: List<String> = emptyList(),
 )
 
+data class AiGeneratedMcq(
+  val id: String,
+  val question: String,
+  val options: List<String>,
+  val correctIndex: Int,
+  val explanation: String,
+)
+
+data class WeakAreaVideoSuggestion(
+  val title: String,
+  val channelOrFocus: String,
+  val youtubeUrl: String,
+  val whyHelpful: String,
+)
+
 /**
  * Streaming AI client for page-grounded HR & Labour Law Q&A.
  *
@@ -108,7 +123,9 @@ class RealtimeAiStreamClient(
         val textBuilder = StringBuilder()
         if (parts != null) {
           for (i in 0 until parts.length()) {
-            val partText = parts.optJSONObject(i)?.optString("text").orEmpty()
+            val part = parts.optJSONObject(i) ?: continue
+            if (part.optBoolean("thought", false)) continue
+            val partText = part.optString("text").orEmpty()
             if (partText.isNotEmpty()) textBuilder.append(partText)
           }
         }
@@ -188,6 +205,9 @@ class RealtimeAiStreamClient(
     val pageContext = HandbookTocAndSearchIndex.getPageContextForAi(activePageIndex)
     val systemPrompt = buildGroundedSystemPrompt(pageContext, today)
 
+    var primaryError: String? = null
+    var secondaryError: String? = null
+
     if (primaryApiKey.isNotBlank()) {
       val primaryResult = runCatching {
         streamFromPrimary(
@@ -200,6 +220,7 @@ class RealtimeAiStreamClient(
       if (primaryResult.isSuccess) {
         return@flow
       }
+      primaryError = primaryResult.exceptionOrNull()?.message ?: "Primary failed"
     }
 
     if (secondaryApiKey.isNotBlank()) {
@@ -214,19 +235,34 @@ class RealtimeAiStreamClient(
       if (secondaryResult.isSuccess) {
         return@flow
       }
+      secondaryError = secondaryResult.exceptionOrNull()?.message ?: "Fallback failed"
     }
 
-    // Offline index fallback when no API keys are configured or network is unavailable.
+    val offlineReply = enforceWordLimit(
+      "Offline page summary (as of $today): $pageContext",
+      MAX_WORDS,
+    )
+
+    if (primaryError != null || secondaryError != null) {
+      val errSummary = listOfNotNull(
+        primaryError?.let { "Primary: $it" },
+        secondaryError?.let { "Fallback: $it" },
+      ).joinToString(" | ")
+      emit(
+        AiStreamEvent.Error(
+          "Cloud AI failed ($errSummary). Showing offline page summary:\n\n$offlineReply",
+        ),
+      )
+      return@flow
+    }
+
+    // Offline index fallback when no API keys are configured.
     emit(
       AiStreamEvent.Metadata(
         provider = AiProvider.OFFLINE,
         isLiveSearchGrounded = false,
-        statusLabel = "Offline Handbook Index (Add Primary AI key in Live AI Settings for live search)",
+        statusLabel = "Offline Handbook Index (Add API key in Live AI Vault)",
       ),
-    )
-    val offlineReply = enforceWordLimit(
-      "Offline page summary (as of $today): $pageContext",
-      MAX_WORDS,
     )
     emit(AiStreamEvent.Delta(offlineReply, offlineReply))
     emit(
@@ -265,7 +301,8 @@ class RealtimeAiStreamClient(
           "generationConfig",
           JSONObject().apply {
             put("temperature", 0.2)
-            put("maxOutputTokens", 1400)
+            put("maxOutputTokens", 1600)
+            put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
           },
         )
       }
@@ -290,7 +327,9 @@ class RealtimeAiStreamClient(
           ?: error("Empty AI response")
         val sb = StringBuilder()
         for (i in 0 until parts.length()) {
-          sb.append(parts.optJSONObject(i)?.optString("text").orEmpty())
+          val part = parts.optJSONObject(i) ?: continue
+          if (part.optBoolean("thought", false)) continue
+          sb.append(part.optString("text").orEmpty())
         }
         sb.toString().trim().ifEmpty { error("Blank AI response text") }
       }
@@ -336,11 +375,145 @@ class RealtimeAiStreamClient(
         .post(body.toString().toRequestBody(JSON_MEDIA))
         .build()
       httpClient.newCall(request).execute().use { response ->
+        val raw = response.body?.string().orEmpty()
         if (!response.isSuccessful) {
-          error("Fallback AI HTTP ${response.code}")
+          error("Fallback AI HTTP ${response.code}: ${raw.take(180)}")
         }
         "Fallback Cloud AI verified"
       }
+    }
+  }
+
+  /**
+   * Generates up to 5 non-repeating exam-grade MCQs grounded in [activePageIndex] and [examTrackLabel].
+   */
+  suspend fun generateAiQuizMcqs(
+    activePageIndex: Int,
+    examTrackLabel: String,
+    primaryApiKey: String,
+    secondaryApiKey: String,
+    excludeQuestions: Set<String> = emptySet(),
+  ): Result<List<AiGeneratedMcq>> = withContext(Dispatchers.IO) {
+    runCatching {
+      val pageContext = HandbookTocAndSearchIndex.getPageContextForAi(activePageIndex)
+      val avoidList = excludeQuestions.takeLast(12).joinToString(" | ")
+      val prompt = """
+        Generate exactly 5 unique, high-yield PSU HR CBT MCQs for $examTrackLabel based on:
+        $pageContext
+        Do NOT repeat any of these questions: $avoidList
+        Use post-Nov-2026 Indian law (4 Labour Codes in force 21 Nov 2025; PF ceiling ₹25,000; ESIC ₹21,000; Income-tax Act 2025 Form 130/138/Sec 392).
+        Respond ONLY with a valid JSON array of 5 objects, each with keys:
+        "question" (string), "options" (array of 4 strings), "correctIndex" (int 0..3), "explanation" (short string).
+      """.trimIndent()
+
+      val rawResponse = when {
+        primaryApiKey.isNotBlank() -> {
+          generateGroundedContent(primaryApiKey, prompt, useSearchGrounding = false)
+            .getOrElse {
+              if (secondaryApiKey.isNotBlank()) {
+                callSecondaryNonStreaming(secondaryApiKey.trim(), "Return valid JSON array only.", prompt)
+              } else {
+                throw it
+              }
+            }
+        }
+        secondaryApiKey.isNotBlank() -> {
+          callSecondaryNonStreaming(secondaryApiKey.trim(), "Return valid JSON array only.", prompt)
+        }
+        else -> error("No AI key configured")
+      }
+
+      val start = rawResponse.indexOf('[')
+      val end = rawResponse.lastIndexOf(']')
+      require(start >= 0 && end > start) { "AI did not return a JSON MCQ array" }
+      val arr = JSONArray(rawResponse.substring(start, end + 1))
+      val out = mutableListOf<AiGeneratedMcq>()
+      for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val q = o.optString("question").trim()
+        val optsArr = o.optJSONArray("options") ?: continue
+        val opts = (0 until optsArr.length()).map { optsArr.optString(it).trim() }.filter { it.isNotEmpty() }
+        val correctIdx = o.optInt("correctIndex", 0).coerceIn(0, (opts.size - 1).coerceAtLeast(0))
+        val exp = o.optString("explanation").trim()
+        if (q.isNotBlank() && opts.size >= 4) {
+          out.add(
+            AiGeneratedMcq(
+              id = "ai_${System.currentTimeMillis()}_$i",
+              question = q,
+              options = opts.take(4),
+              correctIndex = correctIdx,
+              explanation = exp.ifBlank { "Grounded on p.${activePageIndex + 1}." },
+            ),
+          )
+        }
+      }
+      require(out.isNotEmpty()) { "Parsed 0 valid AI MCQs" }
+      out
+    }
+  }
+
+  /**
+   * Uses the saved Primary (live search grounded) or Fallback AI key to suggest targeted
+   * YouTube study videos for a user's weak area, with safe curated search-URL fallback offline.
+   */
+  suspend fun suggestWeakAreaVideos(
+    weakArea: String,
+    examTrackLabel: String,
+    primaryApiKey: String,
+    secondaryApiKey: String,
+  ): Result<List<WeakAreaVideoSuggestion>> = withContext(Dispatchers.IO) {
+    runCatching {
+      val prompt = """
+        Suggest 4 focused YouTube study videos / playlists for Indian PSU HR exam prep ($examTrackLabel) on weak topic: "$weakArea".
+        If live web search is available, include real youtube.com/watch or youtube.com/results?search_query=... URLs.
+        Respond ONLY with a valid JSON array of 4 objects with keys:
+        "title" (string), "channelOrFocus" (string), "youtubeUrl" (valid https://www.youtube.com/... URL), "whyHelpful" (1 short sentence).
+      """.trimIndent()
+
+      val rawResponse = when {
+        primaryApiKey.isNotBlank() -> {
+          generateGroundedContent(primaryApiKey, prompt, useSearchGrounding = true)
+            .getOrElse {
+              generateGroundedContent(primaryApiKey, prompt, useSearchGrounding = false)
+                .getOrElse {
+                  if (secondaryApiKey.isNotBlank()) {
+                    callSecondaryNonStreaming(secondaryApiKey.trim(), "Return valid JSON array only.", prompt)
+                  } else {
+                    throw it
+                  }
+                }
+            }
+        }
+        secondaryApiKey.isNotBlank() -> {
+          callSecondaryNonStreaming(secondaryApiKey.trim(), "Return valid JSON array only.", prompt)
+        }
+        else -> error("No AI key configured")
+      }
+
+      val start = rawResponse.indexOf('[')
+      val end = rawResponse.lastIndexOf(']')
+      require(start >= 0 && end > start) { "AI did not return a JSON video array" }
+      val arr = JSONArray(rawResponse.substring(start, end + 1))
+      val out = mutableListOf<WeakAreaVideoSuggestion>()
+      for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val title = o.optString("title").trim()
+        val channel = o.optString("channelOrFocus").trim().ifBlank { "YouTube Study" }
+        val url = o.optString("youtubeUrl").trim().let { rawUrl ->
+          if (rawUrl.startsWith("https://") && rawUrl.contains("youtube.com", ignoreCase = true)) {
+            rawUrl
+          } else {
+            val q = java.net.URLEncoder.encode("$weakArea $examTrackLabel PSU HR", "UTF-8")
+            "https://www.youtube.com/results?search_query=$q"
+          }
+        }
+        val why = o.optString("whyHelpful").trim().ifBlank { "Targeted practice for $weakArea." }
+        if (title.isNotBlank()) {
+          out.add(WeakAreaVideoSuggestion(title, channel, url, why))
+        }
+      }
+      require(out.isNotEmpty()) { "No video suggestions parsed" }
+      out
     }
   }
 
@@ -350,14 +523,6 @@ class RealtimeAiStreamClient(
     userQuestion: String,
     emit: suspend (AiStreamEvent) -> Unit,
   ) {
-    emit(
-      AiStreamEvent.Metadata(
-        provider = AiProvider.PRIMARY_CLOUD,
-        isLiveSearchGrounded = true,
-        statusLabel = "Primary Cloud AI · Live Web Search",
-      ),
-    )
-
     val bodyJson = JSONObject().apply {
       put(
         "systemInstruction",
@@ -380,7 +545,8 @@ class RealtimeAiStreamClient(
         "generationConfig",
         JSONObject().apply {
           put("temperature", 0.3)
-          put("maxOutputTokens", 450)
+          put("maxOutputTokens", 900)
+          put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
         },
       )
     }
@@ -395,33 +561,69 @@ class RealtimeAiStreamClient(
 
     val accumulated = StringBuilder()
     val sources = linkedSetOf<String>()
+    var emittedMetadata = false
 
-    httpClient.newCall(request).execute().use { response ->
-      if (!response.isSuccessful) {
-        error("Primary AI SSE HTTP ${response.code}")
-      }
-      val body = response.body ?: error("Empty SSE stream")
-      BufferedReader(InputStreamReader(body.byteStream())).use { reader ->
-        var line: String?
-        while (reader.readLine().also { line = it } != null) {
-          val chunk = parsePrimarySseLine(line ?: continue) ?: continue
-          sources.addAll(chunk.groundingSources)
-          if (chunk.text.isNotEmpty() && countWords(accumulated.toString()) < MAX_WORDS) {
-            accumulated.append(chunk.text)
-            val capped = enforceWordLimit(accumulated.toString(), MAX_WORDS)
-            emit(AiStreamEvent.Delta(chunk.text, capped))
+    val sseResult = runCatching {
+      httpClient.newCall(request).execute().use { response ->
+        val body = response.body
+        if (!response.isSuccessful) {
+          val errBody = body?.string().orEmpty().take(160)
+          error("HTTP ${response.code}${if (errBody.isNotBlank()) " ($errBody)" else ""}")
+        }
+        requireNotNull(body) { "Empty SSE stream" }
+        emit(
+          AiStreamEvent.Metadata(
+            provider = AiProvider.PRIMARY_CLOUD,
+            isLiveSearchGrounded = true,
+            statusLabel = "Primary Cloud AI · Live Web Search",
+          ),
+        )
+        emittedMetadata = true
+        BufferedReader(InputStreamReader(body.byteStream())).use { reader ->
+          var line: String?
+          while (reader.readLine().also { line = it } != null) {
+            val chunk = parsePrimarySseLine(line ?: continue) ?: continue
+            sources.addAll(chunk.groundingSources)
+            if (chunk.text.isNotEmpty() && countWords(accumulated.toString()) < MAX_WORDS) {
+              accumulated.append(chunk.text)
+              val capped = enforceWordLimit(accumulated.toString(), MAX_WORDS)
+              emit(AiStreamEvent.Delta(chunk.text, capped))
+            }
           }
         }
       }
+      enforceWordLimit(accumulated.toString(), MAX_WORDS).also {
+        if (it.isBlank()) error("Empty SSE output")
+      }
     }
 
-    val finalCapped = enforceWordLimit(accumulated.toString(), MAX_WORDS)
-    if (finalCapped.isBlank()) error("Primary AI returned empty stream")
+    val finalText = sseResult.getOrElse {
+      // Fallback to non-streaming generateContent (first with live search, then without search tool)
+      val combinedPrompt = "$systemPrompt\n\nUser Question: $userQuestion"
+      val nonStreamWithSearch = generateGroundedContent(apiKey, combinedPrompt, useSearchGrounding = true)
+      val grounded = nonStreamWithSearch.isSuccess
+      val text = nonStreamWithSearch.getOrElse {
+        generateGroundedContent(apiKey, combinedPrompt, useSearchGrounding = false).getOrThrow()
+      }
+      val capped = enforceWordLimit(text, MAX_WORDS)
+      if (!emittedMetadata) {
+        emit(
+          AiStreamEvent.Metadata(
+            provider = AiProvider.PRIMARY_CLOUD,
+            isLiveSearchGrounded = grounded,
+            statusLabel = if (grounded) "Primary Cloud AI · Live Web Search" else "Primary Cloud AI",
+          ),
+        )
+      }
+      emit(AiStreamEvent.Delta(capped, capped))
+      capped
+    }
+
     emit(
       AiStreamEvent.Completed(
-        finalText = finalCapped,
+        finalText = finalText,
         provider = AiProvider.PRIMARY_CLOUD,
-        isLiveSearchGrounded = true,
+        isLiveSearchGrounded = sseResult.isSuccess,
         groundingSources = sources.toList().take(3),
       ),
     )
@@ -433,14 +635,6 @@ class RealtimeAiStreamClient(
     userQuestion: String,
     emit: suspend (AiStreamEvent) -> Unit,
   ) {
-    emit(
-      AiStreamEvent.Metadata(
-        provider = AiProvider.SECONDARY_CLOUD,
-        isLiveSearchGrounded = false,
-        statusLabel = "Fallback Cloud AI · Live Search Offline",
-      ),
-    )
-
     val bodyJson = JSONObject().apply {
       put("model", SECONDARY_MODEL)
       put(
@@ -450,7 +644,7 @@ class RealtimeAiStreamClient(
           .put(JSONObject().put("role", "user").put("content", userQuestion)),
       )
       put("temperature", 0.3)
-      put("max_tokens", 360)
+      put("max_tokens", 500)
       put("stream", true)
     }
 
@@ -463,33 +657,98 @@ class RealtimeAiStreamClient(
       .build()
 
     val accumulated = StringBuilder()
-    httpClient.newCall(request).execute().use { response ->
-      if (!response.isSuccessful) {
-        error("Fallback AI HTTP ${response.code}")
-      }
-      val body = response.body ?: error("Empty fallback SSE stream")
-      BufferedReader(InputStreamReader(body.byteStream())).use { reader ->
-        var line: String?
-        while (reader.readLine().also { line = it } != null) {
-          val delta = parseSecondarySseLine(line ?: continue) ?: continue
-          if (countWords(accumulated.toString()) < MAX_WORDS) {
-            accumulated.append(delta)
-            val capped = enforceWordLimit(accumulated.toString(), MAX_WORDS)
-            emit(AiStreamEvent.Delta(delta, capped))
+    var emittedMetadata = false
+    val sseResult = runCatching {
+      httpClient.newCall(request).execute().use { response ->
+        val body = response.body
+        if (!response.isSuccessful) {
+          val errBody = body?.string().orEmpty().take(160)
+          error("HTTP ${response.code}${if (errBody.isNotBlank()) " ($errBody)" else ""}")
+        }
+        requireNotNull(body) { "Empty fallback SSE stream" }
+        emit(
+          AiStreamEvent.Metadata(
+            provider = AiProvider.SECONDARY_CLOUD,
+            isLiveSearchGrounded = false,
+            statusLabel = "Fallback Cloud AI · Live Search Offline",
+          ),
+        )
+        emittedMetadata = true
+        BufferedReader(InputStreamReader(body.byteStream())).use { reader ->
+          var line: String?
+          while (reader.readLine().also { line = it } != null) {
+            val delta = parseSecondarySseLine(line ?: continue) ?: continue
+            if (countWords(accumulated.toString()) < MAX_WORDS) {
+              accumulated.append(delta)
+              val capped = enforceWordLimit(accumulated.toString(), MAX_WORDS)
+              emit(AiStreamEvent.Delta(delta, capped))
+            }
           }
         }
       }
+      enforceWordLimit(accumulated.toString(), MAX_WORDS).also {
+        if (it.isBlank()) error("Empty fallback SSE output")
+      }
     }
 
-    val finalCapped = enforceWordLimit(accumulated.toString(), MAX_WORDS)
-    if (finalCapped.isBlank()) error("Fallback AI returned empty stream")
+    val finalText = sseResult.getOrElse {
+      val nonStream = callSecondaryNonStreaming(apiKey, systemPrompt, userQuestion)
+      val capped = enforceWordLimit(nonStream, MAX_WORDS)
+      if (!emittedMetadata) {
+        emit(
+          AiStreamEvent.Metadata(
+            provider = AiProvider.SECONDARY_CLOUD,
+            isLiveSearchGrounded = false,
+            statusLabel = "Fallback Cloud AI · Live Search Offline",
+          ),
+        )
+      }
+      emit(AiStreamEvent.Delta(capped, capped))
+      capped
+    }
+
     emit(
       AiStreamEvent.Completed(
-        finalText = finalCapped,
+        finalText = finalText,
         provider = AiProvider.SECONDARY_CLOUD,
         isLiveSearchGrounded = false,
       ),
     )
+  }
+
+  private fun callSecondaryNonStreaming(
+    apiKey: String,
+    systemPrompt: String,
+    userQuestion: String,
+  ): String {
+    val bodyJson = JSONObject().apply {
+      put("model", SECONDARY_MODEL)
+      put(
+        "messages",
+        JSONArray()
+          .put(JSONObject().put("role", "system").put("content", systemPrompt))
+          .put(JSONObject().put("role", "user").put("content", userQuestion)),
+      )
+      put("temperature", 0.3)
+      put("max_tokens", 1200)
+      put("stream", false)
+    }
+    val request = Request.Builder()
+      .url(SECONDARY_CHAT_URL)
+      .addHeader("Authorization", "Bearer $apiKey")
+      .addHeader("Content-Type", "application/json")
+      .post(bodyJson.toString().toRequestBody(JSON_MEDIA))
+      .build()
+    httpClient.newCall(request).execute().use { response ->
+      val raw = response.body?.string().orEmpty()
+      if (!response.isSuccessful) {
+        error("HTTP ${response.code} (${raw.take(160)})")
+      }
+      val root = JSONObject(raw)
+      val choices = root.optJSONArray("choices") ?: error("No choices in fallback response")
+      val msg = choices.getJSONObject(0).optJSONObject("message") ?: error("Missing message")
+      return msg.optString("content").trim().ifEmpty { error("Empty fallback message") }
+    }
   }
 
   private fun buildGroundedSystemPrompt(

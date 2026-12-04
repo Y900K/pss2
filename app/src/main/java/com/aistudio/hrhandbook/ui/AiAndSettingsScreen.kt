@@ -2,6 +2,7 @@ package com.aistudio.hrhandbook.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -36,6 +37,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -47,6 +49,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -55,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -69,6 +73,7 @@ import com.aistudio.hrhandbook.data.ScrollMode
 import com.aistudio.hrhandbook.intel.GitHubReleaseUpdater
 import com.aistudio.hrhandbook.intel.ReleaseUpdateInfo
 import kotlinx.coroutines.launch
+import java.io.File
 import kotlin.math.roundToInt
 
 /**
@@ -94,6 +99,8 @@ fun AiAndSettingsScreen(
   onScrollModeChange: (ScrollMode) -> Unit,
   onExamTrackChange: (ExamTrack) -> Unit,
   onToggleMorningSchedule: (Boolean) -> Unit,
+  onExportBackup: suspend () -> String,
+  onImportBackup: suspend (String) -> Result<String>,
 ) {
   val clipboard = LocalClipboardManager.current
   val context = LocalContext.current
@@ -115,8 +122,11 @@ fun AiAndSettingsScreen(
   var isBusy by remember { mutableStateOf(false) }
 
   var isCheckingUpdate by remember { mutableStateOf(false) }
+  var isDownloadingApk by remember { mutableStateOf(false) }
+  var downloadPct by remember { mutableIntStateOf(0) }
   var updateInfo by remember { mutableStateOf<ReleaseUpdateInfo?>(null) }
   var updateError by remember { mutableStateOf("") }
+  var backupStatus by remember { mutableStateOf("") }
   val updater = remember { GitHubReleaseUpdater() }
 
   Surface(
@@ -516,16 +526,107 @@ fun AiAndSettingsScreen(
             }
             updateInfo?.let { info ->
               Text("${info.releaseName} (${info.tagName})", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-              if (info.apkDownloadUrl.isNotBlank()) {
-                OutlinedButton(
-                  onClick = {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.apkDownloadUrl)))
-                  },
+              Text(
+                text = "In-place update keeps analytics, API keys, chat history & notes.",
+                fontSize = 11.5.sp,
+                color = palette.onSurfaceMuted,
+              )
+              if (isDownloadingApk) {
+                LinearProgressIndicator(
+                  progress = { (downloadPct / 100f).coerceIn(0f, 1f) },
                   modifier = Modifier.fillMaxWidth(),
+                )
+                Text("Downloading APK… $downloadPct%", fontSize = 11.5.sp, color = palette.accent)
+              }
+              if (info.apkDownloadUrl.isNotBlank()) {
+                Row(
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                 ) {
-                  Text("Download Latest APK", maxLines = 1, softWrap = false)
+                  Button(
+                    enabled = !isDownloadingApk,
+                    onClick = {
+                      scope.launch {
+                        isDownloadingApk = true
+                        downloadPct = 0
+                        updateError = ""
+                        val apkFile = File(context.cacheDir, "updates/${info.apkName.ifBlank { "HR-Handbook-Update.apk" }}")
+                        updater.downloadApkToFile(
+                          downloadUrl = info.apkDownloadUrl,
+                          targetFile = apkFile,
+                          onProgress = { pct -> downloadPct = pct },
+                        ).onSuccess { downloaded ->
+                          val uri = FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            downloaded,
+                          )
+                          val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, "application/vnd.android.package-archive")
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                          }
+                          runCatching { context.startActivity(installIntent) }
+                            .onFailure { updateError = "Downloaded to cache, tap Browser Download if installer blocked: ${it.message}" }
+                        }.onFailure { err ->
+                          updateError = err.message ?: "APK download failed"
+                        }
+                        isDownloadingApk = false
+                      }
+                    },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                  ) {
+                    Text("Download & Install", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                  }
+                  OutlinedButton(
+                    onClick = {
+                      context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.apkDownloadUrl)))
+                    },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                  ) {
+                    Text("Open in Browser", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                  }
                 }
               }
+            }
+
+            // Backup / Restore Analytics & Learning JSON
+            Text("Analytics & Study Backup (JSON)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            ) {
+              OutlinedButton(
+                onClick = {
+                  scope.launch {
+                    val json = onExportBackup()
+                    clipboard.setText(AnnotatedString(json))
+                    backupStatus = "Copied full analytics, streak & chat backup JSON to clipboard!"
+                  }
+                },
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+              ) {
+                Text("Copy Backup", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+              }
+              OutlinedButton(
+                onClick = {
+                  val clip = clipboard.getText()?.text.orEmpty()
+                  if (clip.isBlank()) {
+                    backupStatus = "Copy a backup JSON string first, then tap Restore."
+                  } else {
+                    scope.launch {
+                      onImportBackup(clip)
+                        .onSuccess { backupStatus = it }
+                        .onFailure { backupStatus = "Restore failed: ${it.message}" }
+                    }
+                  }
+                },
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+              ) {
+                Text("Restore Backup", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+              }
+            }
+            if (backupStatus.isNotBlank()) {
+              Text(backupStatus, fontSize = 11.5.sp, color = palette.accent)
             }
           }
         }
