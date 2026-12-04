@@ -36,6 +36,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +48,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,6 +71,7 @@ fun VisualConceptSheet(
   var selectedSection by remember(initialSectionNumber) {
     mutableIntStateOf(initialSectionNumber.coerceIn(1, 16))
   }
+  var zoomScale by remember { mutableFloatStateOf(1.0f) }
   val tocSection = remember(selectedSection) {
     HandbookTocAndSearchIndex.sections.firstOrNull { it.sectionNumber == selectedSection }
       ?: HandbookTocAndSearchIndex.sections.first()
@@ -121,6 +124,11 @@ fun VisualConceptSheet(
           )
         },
         actions = {
+          TextZoomBar(
+            zoomScale = zoomScale,
+            onZoomChange = { zoomScale = it },
+            palette = palette,
+          )
           IconButton(onClick = onDismiss) {
             Icon(Icons.Default.Close, contentDescription = "Close")
           }
@@ -158,14 +166,25 @@ fun VisualConceptSheet(
           .padding(bottom = 18.dp),
       ) {
         item {
-          SectionVisualContent(
-            sectionNumber = selectedSection,
-            palette = palette,
-            onJumpToPage = {
-              onJumpToPage(tocSection.startPageIndex)
-              onDismiss()
-            },
-          )
+          PinchZoomDiagramBox(modifier = Modifier.fillMaxWidth()) {
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                  scaleX = zoomScale
+                  scaleY = zoomScale
+                },
+            ) {
+              SectionVisualContent(
+                sectionNumber = selectedSection,
+                palette = palette,
+                onJumpToPage = {
+                  onJumpToPage(tocSection.startPageIndex)
+                  onDismiss()
+                },
+              )
+            }
+          }
         }
       }
     }

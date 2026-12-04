@@ -40,6 +40,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +77,7 @@ fun BhelCoreSyllabusScreen(
 ) {
   var activeTab by remember { mutableIntStateOf(0) } // 0 = Core HR (120Q), 1 = General (120Q)
   var selectedModuleIdx by remember { mutableIntStateOf(0) }
+  var textScale by remember { mutableFloatStateOf(1.0f) }
   val modules = BhelCompleteSyllabusCatalog.coreModules
   val currentModule = modules[selectedModuleIdx.coerceIn(0, modules.lastIndex)]
 
@@ -124,11 +126,11 @@ fun BhelCoreSyllabusScreen(
           }
         },
         actions = {
-          Icon(
-            imageVector = Icons.Default.School,
-            contentDescription = null,
-            tint = palette.accent,
-            modifier = Modifier.padding(end = 12.dp),
+          TextZoomBar(
+            zoomScale = textScale,
+            onZoomChange = { textScale = it },
+            palette = palette,
+            modifier = Modifier.padding(end = 6.dp),
           )
         },
       )
@@ -194,6 +196,7 @@ fun BhelCoreSyllabusScreen(
 
         CoreModuleContent(
           module = currentModule,
+          textScale = textScale,
           palette = palette,
           onRecordQuizResult = onRecordQuizResult,
           onJumpToPage = { pageNumber ->
@@ -216,6 +219,7 @@ fun BhelCoreSyllabusScreen(
 @Composable
 private fun CoreModuleContent(
   module: BhelCoreModule,
+  textScale: Float,
   palette: ReaderThemePalette,
   onRecordQuizResult: (correct: Int, total: Int) -> Unit,
   onJumpToPage: (Int) -> Unit,
@@ -261,13 +265,13 @@ private fun CoreModuleContent(
           }
           Text(
             text = module.title,
-            fontSize = 16.sp,
+            fontSize = (16f * textScale).sp,
             fontWeight = FontWeight.Bold,
             color = palette.onSurface,
           )
           Text(
             text = module.subtitle,
-            fontSize = 12.sp,
+            fontSize = (12f * textScale).sp,
             color = palette.onSurfaceMuted,
           )
           OutlinedButton(
@@ -304,9 +308,9 @@ private fun CoreModuleContent(
           ) {
             module.subtopics.forEach { sub -> CompactBadge(sub, palette) }
           }
-          Text("High-Yield Facts", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.onSurface)
+          Text("High-Yield Facts", fontSize = (13f * textScale).sp, fontWeight = FontWeight.Bold, color = palette.onSurface)
           module.keyFacts.forEach { fact ->
-            Text("• $fact", fontSize = 12.sp, lineHeight = 17.sp, color = palette.onSurface)
+            Text("• $fact", fontSize = (12f * textScale).sp, lineHeight = (17f * textScale).sp, color = palette.onSurface)
           }
         }
       }
@@ -336,7 +340,7 @@ private fun CoreModuleContent(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
               Text(
                 text = "${idx + 1}. ${q.question}",
-                fontSize = 12.sp,
+                fontSize = (12f * textScale).sp,
                 fontWeight = FontWeight.SemiBold,
                 color = palette.onSurface,
               )
@@ -434,17 +438,18 @@ private fun Interactive3DVisualCard(
       Text(layer.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = palette.onSurface)
       Text(layer.subtitle, fontSize = 11.sp, color = palette.onSurfaceMuted)
 
-      // 3D Isometric / Perspective Canvas Stage
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(140.dp)
-          .graphicsLayer {
-            rotationX = 12f
-            cameraDistance = 12f * density
-          },
-      ) {
-        Canvas(modifier = Modifier.fillMaxWidth().height(140.dp)) {
+      // 3D Isometric / Perspective Canvas Stage (pinch-to-zoom & pan enabled)
+      PinchZoomDiagramBox(modifier = Modifier.fillMaxWidth()) {
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(140.dp)
+            .graphicsLayer {
+              rotationX = 12f
+              cameraDistance = 12f * density
+            },
+        ) {
+          Canvas(modifier = Modifier.fillMaxWidth().height(140.dp)) {
           val count = nodes.size.coerceAtLeast(1)
           val slotW = size.width / count
           nodes.forEachIndexed { idx, node ->
@@ -489,6 +494,7 @@ private fun Interactive3DVisualCard(
             )
           }
         }
+      }
       }
 
       // Tap-to-inspect 3D Node Pills

@@ -6,6 +6,7 @@ import com.aistudio.hrhandbook.ai.AiProvider
 import com.aistudio.hrhandbook.ai.AiStreamEvent
 import com.aistudio.hrhandbook.ai.RealtimeAiStreamClient
 import com.aistudio.hrhandbook.data.BhelCompleteSyllabusCatalog
+import com.aistudio.hrhandbook.data.ConcorPastPaperCatalog
 import com.aistudio.hrhandbook.data.EncryptedKeyStore
 import com.aistudio.hrhandbook.data.HandbookQuizAndFlashcards
 import com.aistudio.hrhandbook.data.HandbookTocAndSearchIndex
@@ -419,6 +420,33 @@ class HandbookReaderTests {
           val text = file.readText()
           assertFalse("Forbidden brand/provider token in ${file.name}", forbiddenRegex.containsMatchIn(text))
         }
+    }
+  }
+
+  @Test
+  fun concorPastPaperStatsAndRecoveryItemsAreConsistent() {
+    val stats = ConcorPastPaperCatalog.sectionStats
+    assertEquals(5, stats.size)
+    assertEquals(ConcorPastPaperCatalog.TOTAL_QUESTIONS, stats.sumOf { it.totalQs })
+    assertEquals(ConcorPastPaperCatalog.TOTAL_ATTEMPTED, stats.sumOf { it.attempted })
+    assertEquals(ConcorPastPaperCatalog.TOTAL_CORRECT, stats.sumOf { it.correct })
+    assertEquals(ConcorPastPaperCatalog.TOTAL_WRONG, stats.sumOf { it.wrong })
+    assertEquals(ConcorPastPaperCatalog.TOTAL_SKIPPED, stats.sumOf { it.skipped })
+    assertEquals(ConcorPastPaperCatalog.TOTAL_NEGATIVE_LOSS, stats.sumOf { it.negativeLoss.toDouble() }.toFloat(), 0.01f)
+    assertEquals(ConcorPastPaperCatalog.NET_SCORE, stats.sumOf { it.netScore.toDouble() }.toFloat(), 0.01f)
+
+    assertTrue(ConcorPastPaperCatalog.keyImprovementTips.isNotEmpty())
+    val items = ConcorPastPaperCatalog.mistakeRecoveryItems
+    assertEquals(18, items.size)
+    items.forEach { item ->
+      assertTrue("Empty question for Q.${item.qNumber}", item.question.isNotBlank())
+      assertEquals(4, item.options.size)
+      assertTrue("Invalid correctIndex for Q.${item.qNumber}", item.correctIndex in item.options.indices)
+      item.userChosenIndex?.let { chosen ->
+        assertTrue("Invalid userChosenIndex for Q.${item.qNumber}", chosen in item.options.indices)
+        assertNotEquals("Recovery item Q.${item.qNumber} should be wrong or skipped", item.correctIndex, chosen)
+      }
+      assertTrue("Empty explanation for Q.${item.qNumber}", item.explanation.isNotBlank())
     }
   }
 }

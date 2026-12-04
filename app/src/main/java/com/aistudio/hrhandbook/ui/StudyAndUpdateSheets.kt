@@ -41,6 +41,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,12 +50,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aistudio.hrhandbook.BuildConfig
+import com.aistudio.hrhandbook.data.ConcorPastPaperCatalog
 import com.aistudio.hrhandbook.data.ExamTrack
 import com.aistudio.hrhandbook.data.HandbookQuizAndFlashcards
 import com.aistudio.hrhandbook.data.HandbookTocAndSearchIndex
@@ -76,8 +79,9 @@ fun FlashcardsAndQuizScreen(
   onRecordMockAttempt: (label: String, examCode: String, score: Float, maxScore: Float, accuracyPct: Int, negativeLoss: Float, correct: Int, total: Int) -> Unit,
   onJumpToPage: (Int) -> Unit,
 ) {
-  var tab by remember { mutableIntStateOf(0) } // 0 = Flashcards, 1 = Practice Quiz
+  var tab by remember { mutableIntStateOf(0) } // 0 = Flashcards, 1 = Practice Quiz, 2 = CONCOR Past Key
   var filterSectionOnly by remember { mutableStateOf(false) }
+  var textScale by remember { mutableFloatStateOf(1.0f) }
   var cardIdx by remember { mutableIntStateOf(0) }
   var cardFlipped by remember { mutableStateOf(false) }
 
@@ -141,11 +145,11 @@ fun FlashcardsAndQuizScreen(
           }
         },
         actions = {
-          Icon(
-            imageVector = Icons.Default.Quiz,
-            contentDescription = null,
-            tint = palette.accent,
-            modifier = Modifier.padding(end = 12.dp),
+          TextZoomBar(
+            zoomScale = textScale,
+            onZoomChange = { textScale = it },
+            palette = palette,
+            modifier = Modifier.padding(end = 6.dp),
           )
         },
       )
@@ -165,14 +169,21 @@ fun FlashcardsAndQuizScreen(
           label = { Text("Practice Quiz", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
         )
         FilterChip(
-          selected = filterSectionOnly,
-          onClick = {
-            filterSectionOnly = !filterSectionOnly
-            cardIdx = 0
-            cardFlipped = false
-          },
-          label = { Text("Sec $activeSectionNumber Only", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+          selected = tab == 2,
+          onClick = { tab = 2 },
+          label = { Text("CONCOR Key (49.25)", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
         )
+        if (tab != 2) {
+          FilterChip(
+            selected = filterSectionOnly,
+            onClick = {
+              filterSectionOnly = !filterSectionOnly
+              cardIdx = 0
+              cardFlipped = false
+            },
+            label = { Text("Sec $activeSectionNumber Only", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+          )
+        }
       }
 
       Spacer(Modifier.height(10.dp))
@@ -198,13 +209,13 @@ fun FlashcardsAndQuizScreen(
             }
             Text(
               text = if (cardFlipped) current.back else current.front,
-              fontSize = 15.sp,
+              fontSize = (15f * textScale).sp,
               fontWeight = FontWeight.SemiBold,
               color = if (cardFlipped) palette.onAccentContainer else palette.onSurface,
             )
             Text(
               text = "Card ${cardIdx + 1} / ${cards.size}",
-              fontSize = 11.sp,
+              fontSize = (11f * textScale).sp,
               color = palette.onSurfaceMuted,
             )
           }
@@ -241,7 +252,7 @@ fun FlashcardsAndQuizScreen(
             Text("Next", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
           }
         }
-      } else {
+      } else if (tab == 1) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           NegativeMarkingMode.entries.forEach { mode ->
             FilterChip(
@@ -270,7 +281,7 @@ fun FlashcardsAndQuizScreen(
               Column(modifier = Modifier.padding(12.dp)) {
                 Text(
                   text = "${idx + 1}. ${q.question}",
-                  fontSize = 13.sp,
+                  fontSize = (13f * textScale).sp,
                   fontWeight = FontWeight.SemiBold,
                   color = palette.onSurface,
                 )
@@ -292,7 +303,7 @@ fun FlashcardsAndQuizScreen(
                   ) {
                     Text(
                       text = optText,
-                      fontSize = 12.sp,
+                      fontSize = (12f * textScale).sp,
                       color = palette.onSurface,
                       modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                     )
@@ -302,7 +313,7 @@ fun FlashcardsAndQuizScreen(
                   Spacer(Modifier.height(4.dp))
                   Text(
                     text = "p.${q.pageNumber}: ${q.explanation}",
-                    fontSize = 11.sp,
+                    fontSize = (11f * textScale).sp,
                     color = palette.accent,
                   )
                 }
@@ -359,6 +370,290 @@ fun FlashcardsAndQuizScreen(
                 Text("Submit & Grade (${markingMode.label})", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
               }
             }
+          }
+        }
+      } else {
+        ConcorPastPaperReviewContent(
+          textScale = textScale,
+          selectedExamTrack = selectedExamTrack,
+          palette = palette,
+          onRecordMockAttempt = onRecordMockAttempt,
+          modifier = Modifier.weight(1f),
+        )
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ConcorPastPaperReviewContent(
+  textScale: Float,
+  selectedExamTrack: ExamTrack,
+  palette: ReaderThemePalette,
+  onRecordMockAttempt: (label: String, examCode: String, score: Float, maxScore: Float, accuracyPct: Int, negativeLoss: Float, correct: Int, total: Int) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  var reattemptMode by remember { mutableStateOf(false) }
+  var recoverySubmitted by remember { mutableStateOf(false) }
+  var baselineLogged by remember { mutableStateOf(false) }
+  val recoveryAnswers = remember { mutableStateMapOf<Int, Int>() }
+  val items = ConcorPastPaperCatalog.mistakeRecoveryItems
+
+  LazyColumn(
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+    modifier = modifier
+      .fillMaxWidth()
+      .padding(bottom = 16.dp),
+  ) {
+    item {
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = palette.accentContainer,
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(
+            text = ConcorPastPaperCatalog.EXAM_TITLE,
+            fontSize = (14f * textScale).sp,
+            fontWeight = FontWeight.Bold,
+            color = palette.onAccentContainer,
+          )
+          Text(
+            text = "Net Score: ${ConcorPastPaperCatalog.NET_SCORE} / 100 · 56 Correct · 27 Wrong (-6.75) · 17 Skipped",
+            fontSize = (12f * textScale).sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.onAccentContainer,
+          )
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            FilterChip(
+              selected = !reattemptMode,
+              onClick = { reattemptMode = false },
+              label = { Text("Answer-Key Review (${items.size})", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+            )
+            FilterChip(
+              selected = reattemptMode,
+              onClick = { reattemptMode = true },
+              label = { Text("Re-Attempt Weak Qs (-0.25)", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+            )
+            OutlinedButton(
+              enabled = !baselineLogged,
+              onClick = {
+                baselineLogged = true
+                onRecordMockAttempt(
+                  "CONCOR Past Paper",
+                  ExamTrack.CONCOR_PA.name,
+                  ConcorPastPaperCatalog.NET_SCORE,
+                  100f,
+                  67,
+                  ConcorPastPaperCatalog.TOTAL_NEGATIVE_LOSS,
+                  ConcorPastPaperCatalog.TOTAL_CORRECT,
+                  ConcorPastPaperCatalog.TOTAL_ATTEMPTED,
+                )
+              },
+            ) {
+              Text(
+                text = if (baselineLogged) "Baseline Logged" else "Log 49.25 to Chart",
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+        }
+      }
+    }
+
+    item {
+      Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = palette.surfaceVariant.copy(alpha = 0.55f),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(
+            text = "Section-Wise Breakdown (CONCOR MT P&A)",
+            fontSize = (13f * textScale).sp,
+            fontWeight = FontWeight.Bold,
+            color = palette.onSurface,
+          )
+          ConcorPastPaperCatalog.sectionStats.forEach { stat ->
+            Row(
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text(
+                text = "${stat.sectionName} (${stat.correct}C/${stat.wrong}W/${stat.skipped}S)",
+                fontSize = (11.5f * textScale).sp,
+                color = palette.onSurface,
+                modifier = Modifier.weight(1f),
+              )
+              Text(
+                text = "${stat.netScore}/${stat.totalQs}",
+                fontSize = (11.5f * textScale).sp,
+                fontWeight = FontWeight.Bold,
+                color = palette.accent,
+              )
+            }
+          }
+        }
+      }
+    }
+
+    item {
+      Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = palette.surfaceVariant.copy(alpha = 0.4f),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text(
+            text = "High-Yield Improvement Playbook (CONCOR & BHEL)",
+            fontSize = (13f * textScale).sp,
+            fontWeight = FontWeight.Bold,
+            color = palette.onSurface,
+          )
+          ConcorPastPaperCatalog.keyImprovementTips.forEach { tip ->
+            Text(
+              text = "• $tip",
+              fontSize = (11.5f * textScale).sp,
+              color = palette.onSurface,
+            )
+          }
+        }
+      }
+    }
+
+    items(items.size) { idx ->
+      val item = items[idx]
+      val reattemptChosen = recoveryAnswers[item.qNumber]
+      Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = palette.surfaceVariant.copy(alpha = 0.55f),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            CompactBadge("Q.${item.qNumber}", palette)
+            CompactBadge(item.section, palette)
+            CompactBadge(item.examRelevance, palette)
+            CompactBadge(if (item.userChosenIndex == null) "Skipped" else "Missed", palette)
+          }
+          Text(
+            text = item.question,
+            fontSize = (13f * textScale).sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.onSurface,
+          )
+          item.options.forEachIndexed { optIdx, optText ->
+            val bgColor = if (!reattemptMode) {
+              when {
+                optIdx == item.correctIndex -> palette.accentContainer
+                optIdx == item.userChosenIndex -> Color(0xFFD93025).copy(alpha = 0.16f)
+                else -> palette.surface
+              }
+            } else {
+              when {
+                recoverySubmitted && optIdx == item.correctIndex -> palette.accentContainer
+                recoverySubmitted && reattemptChosen == optIdx && optIdx != item.correctIndex ->
+                  Color(0xFFD93025).copy(alpha = 0.16f)
+                reattemptChosen == optIdx -> palette.accent.copy(alpha = 0.2f)
+                else -> palette.surface
+              }
+            }
+            val suffix = if (!reattemptMode) {
+              when {
+                optIdx == item.correctIndex -> "  ✓ Correct"
+                optIdx == item.userChosenIndex -> "  ✗ Your Choice"
+                else -> ""
+              }
+            } else {
+              ""
+            }
+            Surface(
+              shape = RoundedCornerShape(8.dp),
+              color = bgColor,
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = reattemptMode && !recoverySubmitted) {
+                  recoveryAnswers[item.qNumber] = optIdx
+                },
+            ) {
+              Text(
+                text = "${optIdx + 1}. $optText$suffix",
+                fontSize = (12f * textScale).sp,
+                color = palette.onSurface,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+              )
+            }
+          }
+          if (!reattemptMode || recoverySubmitted) {
+            Text(
+              text = item.explanation,
+              fontSize = (11.5f * textScale).sp,
+              color = palette.accent,
+            )
+          }
+        }
+      }
+    }
+
+    if (reattemptMode) {
+      item {
+        val attempted = recoveryAnswers.size
+        val correct = items.count { recoveryAnswers[it.qNumber] == it.correctIndex }
+        val wrong = attempted - correct
+        val negLoss = wrong * 0.25f
+        val netScore = correct - negLoss
+        if (recoverySubmitted) {
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = palette.accentContainer,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text(
+              text = "Recovery Score: $netScore / ${items.size} · $correct/$attempted correct (-$negLoss neg)",
+              fontSize = (13f * textScale).sp,
+              fontWeight = FontWeight.Bold,
+              color = palette.onAccentContainer,
+              modifier = Modifier.padding(12.dp),
+            )
+          }
+          Spacer(Modifier.height(6.dp))
+          OutlinedButton(
+            onClick = {
+              recoveryAnswers.clear()
+              recoverySubmitted = false
+            },
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text("Reset Weak-Q Drill", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+          }
+        } else {
+          Button(
+            onClick = {
+              recoverySubmitted = true
+              if (attempted > 0) {
+                val accuracy = ((correct * 100f) / attempted).toInt().coerceIn(0, 100)
+                onRecordMockAttempt(
+                  "CONCOR+BHEL Recovery",
+                  selectedExamTrack.name,
+                  netScore,
+                  items.size.toFloat(),
+                  accuracy,
+                  negLoss,
+                  correct,
+                  attempted,
+                )
+              }
+            },
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text("Submit Recovery Drill ($attempted/${items.size})", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
           }
         }
       }
@@ -475,6 +770,290 @@ fun StudyAnalyticsSheet(
               }
               CompactBadge(target.statusLabel, palette)
             }
+          }
+        }
+      } else {
+        ConcorPastPaperReviewContent(
+          textScale = textScale,
+          selectedExamTrack = selectedExamTrack,
+          palette = palette,
+          onRecordMockAttempt = onRecordMockAttempt,
+          modifier = Modifier.weight(1f),
+        )
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ConcorPastPaperReviewContent(
+  textScale: Float,
+  selectedExamTrack: ExamTrack,
+  palette: ReaderThemePalette,
+  onRecordMockAttempt: (label: String, examCode: String, score: Float, maxScore: Float, accuracyPct: Int, negativeLoss: Float, correct: Int, total: Int) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  var reattemptMode by remember { mutableStateOf(false) }
+  var recoverySubmitted by remember { mutableStateOf(false) }
+  var baselineLogged by remember { mutableStateOf(false) }
+  val recoveryAnswers = remember { mutableStateMapOf<Int, Int>() }
+  val items = ConcorPastPaperCatalog.mistakeRecoveryItems
+
+  LazyColumn(
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+    modifier = modifier
+      .fillMaxWidth()
+      .padding(bottom = 16.dp),
+  ) {
+    item {
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = palette.accentContainer,
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(
+            text = ConcorPastPaperCatalog.EXAM_TITLE,
+            fontSize = (14f * textScale).sp,
+            fontWeight = FontWeight.Bold,
+            color = palette.onAccentContainer,
+          )
+          Text(
+            text = "Net Score: ${ConcorPastPaperCatalog.NET_SCORE} / 100 · 56 Correct · 27 Wrong (-6.75) · 17 Skipped",
+            fontSize = (12f * textScale).sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.onAccentContainer,
+          )
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            FilterChip(
+              selected = !reattemptMode,
+              onClick = { reattemptMode = false },
+              label = { Text("Answer-Key Review (${items.size})", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+            )
+            FilterChip(
+              selected = reattemptMode,
+              onClick = { reattemptMode = true },
+              label = { Text("Re-Attempt Weak Qs (-0.25)", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+            )
+            OutlinedButton(
+              enabled = !baselineLogged,
+              onClick = {
+                baselineLogged = true
+                onRecordMockAttempt(
+                  "CONCOR Past Paper",
+                  ExamTrack.CONCOR_PA.name,
+                  ConcorPastPaperCatalog.NET_SCORE,
+                  100f,
+                  67,
+                  ConcorPastPaperCatalog.TOTAL_NEGATIVE_LOSS,
+                  ConcorPastPaperCatalog.TOTAL_CORRECT,
+                  ConcorPastPaperCatalog.TOTAL_ATTEMPTED,
+                )
+              },
+            ) {
+              Text(
+                text = if (baselineLogged) "Baseline Logged" else "Log 49.25 to Chart",
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+        }
+      }
+    }
+
+    item {
+      Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = palette.surfaceVariant.copy(alpha = 0.55f),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(
+            text = "Section-Wise Breakdown (CONCOR MT P&A)",
+            fontSize = (13f * textScale).sp,
+            fontWeight = FontWeight.Bold,
+            color = palette.onSurface,
+          )
+          ConcorPastPaperCatalog.sectionStats.forEach { stat ->
+            Row(
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text(
+                text = "${stat.sectionName} (${stat.correct}C/${stat.wrong}W/${stat.skipped}S)",
+                fontSize = (11.5f * textScale).sp,
+                color = palette.onSurface,
+                modifier = Modifier.weight(1f),
+              )
+              Text(
+                text = "${stat.netScore}/${stat.totalQs}",
+                fontSize = (11.5f * textScale).sp,
+                fontWeight = FontWeight.Bold,
+                color = palette.accent,
+              )
+            }
+          }
+        }
+      }
+    }
+
+    item {
+      Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = palette.surfaceVariant.copy(alpha = 0.4f),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text(
+            text = "High-Yield Improvement Playbook (CONCOR & BHEL)",
+            fontSize = (13f * textScale).sp,
+            fontWeight = FontWeight.Bold,
+            color = palette.onSurface,
+          )
+          ConcorPastPaperCatalog.keyImprovementTips.forEach { tip ->
+            Text(
+              text = "• $tip",
+              fontSize = (11.5f * textScale).sp,
+              color = palette.onSurface,
+            )
+          }
+        }
+      }
+    }
+
+    items(items.size) { idx ->
+      val item = items[idx]
+      val reattemptChosen = recoveryAnswers[item.qNumber]
+      Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = palette.surfaceVariant.copy(alpha = 0.55f),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            CompactBadge("Q.${item.qNumber}", palette)
+            CompactBadge(item.section, palette)
+            CompactBadge(item.examRelevance, palette)
+            CompactBadge(if (item.userChosenIndex == null) "Skipped" else "Missed", palette)
+          }
+          Text(
+            text = item.question,
+            fontSize = (13f * textScale).sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.onSurface,
+          )
+          item.options.forEachIndexed { optIdx, optText ->
+            val bgColor = if (!reattemptMode) {
+              when {
+                optIdx == item.correctIndex -> palette.accentContainer
+                optIdx == item.userChosenIndex -> Color(0xFFD93025).copy(alpha = 0.16f)
+                else -> palette.surface
+              }
+            } else {
+              when {
+                recoverySubmitted && optIdx == item.correctIndex -> palette.accentContainer
+                recoverySubmitted && reattemptChosen == optIdx && optIdx != item.correctIndex ->
+                  Color(0xFFD93025).copy(alpha = 0.16f)
+                reattemptChosen == optIdx -> palette.accent.copy(alpha = 0.2f)
+                else -> palette.surface
+              }
+            }
+            val suffix = if (!reattemptMode) {
+              when {
+                optIdx == item.correctIndex -> "  ✓ Correct"
+                optIdx == item.userChosenIndex -> "  ✗ Your Choice"
+                else -> ""
+              }
+            } else {
+              ""
+            }
+            Surface(
+              shape = RoundedCornerShape(8.dp),
+              color = bgColor,
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = reattemptMode && !recoverySubmitted) {
+                  recoveryAnswers[item.qNumber] = optIdx
+                },
+            ) {
+              Text(
+                text = "${optIdx + 1}. $optText$suffix",
+                fontSize = (12f * textScale).sp,
+                color = palette.onSurface,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+              )
+            }
+          }
+          if (!reattemptMode || recoverySubmitted) {
+            Text(
+              text = item.explanation,
+              fontSize = (11.5f * textScale).sp,
+              color = palette.accent,
+            )
+          }
+        }
+      }
+    }
+
+    if (reattemptMode) {
+      item {
+        val attempted = recoveryAnswers.size
+        val correct = items.count { recoveryAnswers[it.qNumber] == it.correctIndex }
+        val wrong = attempted - correct
+        val negLoss = wrong * 0.25f
+        val netScore = correct - negLoss
+        if (recoverySubmitted) {
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = palette.accentContainer,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text(
+              text = "Recovery Score: $netScore / ${items.size} · $correct/$attempted correct (-$negLoss neg)",
+              fontSize = (13f * textScale).sp,
+              fontWeight = FontWeight.Bold,
+              color = palette.onAccentContainer,
+              modifier = Modifier.padding(12.dp),
+            )
+          }
+          Spacer(Modifier.height(6.dp))
+          OutlinedButton(
+            onClick = {
+              recoveryAnswers.clear()
+              recoverySubmitted = false
+            },
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text("Reset Weak-Q Drill", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+          }
+        } else {
+          Button(
+            onClick = {
+              recoverySubmitted = true
+              if (attempted > 0) {
+                val accuracy = ((correct * 100f) / attempted).toInt().coerceIn(0, 100)
+                onRecordMockAttempt(
+                  "CONCOR+BHEL Recovery",
+                  selectedExamTrack.name,
+                  netScore,
+                  items.size.toFloat(),
+                  accuracy,
+                  negLoss,
+                  correct,
+                  attempted,
+                )
+              }
+            },
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text("Submit Recovery Drill ($attempted/${items.size})", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
           }
         }
       }
