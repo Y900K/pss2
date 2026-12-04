@@ -6,11 +6,14 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -18,6 +21,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
@@ -30,16 +34,17 @@ import com.aistudio.hrhandbook.data.ReaderPreferencesState
 import com.aistudio.hrhandbook.data.ReadingStateStore
 import com.aistudio.hrhandbook.intel.DailyPsuIntelWorker
 import com.aistudio.hrhandbook.pdf.PdfRendererEngine
-import com.aistudio.hrhandbook.ui.BhelCoreSyllabusSheet
+import com.aistudio.hrhandbook.ui.AiAndSettingsScreen
+import com.aistudio.hrhandbook.ui.AppDestination
+import com.aistudio.hrhandbook.ui.BhelCoreSyllabusScreen
 import com.aistudio.hrhandbook.ui.CompactChatbotSheet
-import com.aistudio.hrhandbook.ui.DailyPsuIntelSheet
-import com.aistudio.hrhandbook.ui.FlashcardsAndQuizSheet
-import com.aistudio.hrhandbook.ui.GitHubUpdatesSheet
+import com.aistudio.hrhandbook.ui.DailyPsuIntelScreen
+import com.aistudio.hrhandbook.ui.FlashcardsAndQuizScreen
 import com.aistudio.hrhandbook.ui.HiddenSidebarScaffold
 import com.aistudio.hrhandbook.ui.PdfReaderScreen
 import com.aistudio.hrhandbook.ui.ReaderMaterialTheme
 import com.aistudio.hrhandbook.ui.ReaderThemeFilters
-import com.aistudio.hrhandbook.ui.StudyAnalyticsSheet
+import com.aistudio.hrhandbook.ui.RealTimeAnalyticsScreen
 import com.aistudio.hrhandbook.ui.VisualConceptSheet
 import com.aistudio.hrhandbook.ui.WarmDimmerOverlay
 import kotlinx.coroutines.launch
@@ -73,7 +78,9 @@ class MainActivity : ComponentActivity() {
       val state by stateStore.state.collectAsState(initial = ReaderPreferencesState())
       val palette = ReaderThemeFilters.paletteFor(state.themeMode)
       val scope = rememberCoroutineScope()
+      val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
+      var activeDestination by rememberSaveable { mutableStateOf(AppDestination.PDF_READER) }
       var totalPages by remember { mutableIntStateOf(HandbookTocAndSearchIndex.TOTAL_PAGES) }
       var activePageIndex by remember { mutableIntStateOf(state.lastPage) }
       var jumpRequestToken by remember { mutableIntStateOf(0) }
@@ -85,11 +92,6 @@ class MainActivity : ComponentActivity() {
 
       var showVisualSheet by remember { mutableStateOf(false) }
       var showChatSheet by remember { mutableStateOf(false) }
-      var showIntelSheet by remember { mutableStateOf(false) }
-      var showQuizSheet by remember { mutableStateOf(false) }
-      var showBhelSyllabusSheet by remember { mutableStateOf(false) }
-      var showAnalyticsSheet by remember { mutableStateOf(false) }
-      var showUpdatesSheet by remember { mutableStateOf(false) }
       var isScanningIntel by remember { mutableStateOf(false) }
 
       LaunchedEffect(Unit) {
@@ -100,7 +102,7 @@ class MainActivity : ComponentActivity() {
 
       LaunchedEffect(openIntelFromNotification) {
         if (openIntelFromNotification) {
-          showIntelSheet = true
+          activeDestination = AppDestination.DAILY_INTEL
           openIntelFromNotification = false
         }
       }
@@ -113,64 +115,204 @@ class MainActivity : ComponentActivity() {
         }
       }
 
+      BackHandler(enabled = drawerState.isOpen || activeDestination != AppDestination.PDF_READER) {
+        if (drawerState.isOpen) {
+          scope.launch { drawerState.close() }
+        } else {
+          activeDestination = AppDestination.PDF_READER
+        }
+      }
+
       ReaderMaterialTheme(mode = state.themeMode) {
         Box(modifier = Modifier.fillMaxSize()) {
           HiddenSidebarScaffold(
             state = state,
+            activeDestination = activeDestination,
             currentPageIndex = activePageIndex,
             totalPages = totalPages,
             isZoomed = isZoomed,
             pillRevealTick = pillRevealTick,
             palette = palette,
-            initialPrimaryKey = primaryKey,
-            initialSecondaryKey = secondaryKey,
+            drawerState = drawerState,
+            onSelectDestination = { dest -> activeDestination = dest },
             onJumpToPage = { pageIdx ->
+              activeDestination = AppDestination.PDF_READER
               activePageIndex = pageIdx.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
               jumpRequestToken++
               scope.launch { stateStore.setLastPage(activePageIndex) }
             },
             onToggleBookmark = { pageIdx -> scope.launch { stateStore.toggleBookmark(pageIdx) } },
             onSavePageNote = { pageIdx, note -> scope.launch { stateStore.setPageNote(pageIdx, note) } },
-            onThemeChange = { mode -> scope.launch { stateStore.setThemeMode(mode) } },
-            onDimmerChange = { level -> scope.launch { stateStore.setWarmDimmer(level) } },
-            onGutterChange = { dp -> scope.launch { stateStore.setSafeGutterDp(dp) } },
-            onScrollModeChange = { mode -> scope.launch { stateStore.setScrollMode(mode) } },
-            onVerifyPrimaryKey = { key -> aiClient.verifyPrimaryKey(key) },
-            onVerifySecondaryKey = { key -> aiClient.verifySecondaryKey(key) },
-            onSavePrimaryKey = { key ->
-              primaryKey = key.trim()
-              scope.launch { stateStore.savePrimaryAiApiKey(primaryKey) }
-            },
-            onSaveSecondaryKey = { key ->
-              secondaryKey = key.trim()
-              scope.launch { stateStore.saveSecondaryAiApiKey(secondaryKey) }
-            },
             onOpenVisualConcept = { showVisualSheet = true },
             onOpenChatbot = { showChatSheet = true },
-            onOpenDailyIntel = { showIntelSheet = true },
-            onOpenFlashcardsQuiz = { showQuizSheet = true },
-            onOpenBhelSyllabus = { showBhelSyllabusSheet = true },
-            onOpenAnalytics = { showAnalyticsSheet = true },
-            onOpenUpdates = { showUpdatesSheet = true },
           ) {
-            PdfReaderScreen(
-              pdfEngine = pdfEngine,
-              totalPages = totalPages,
-              currentPage = activePageIndex,
-              jumpRequestToken = jumpRequestToken,
-              themeMode = state.themeMode,
-              scrollMode = state.scrollMode,
-              safeGutterDp = state.safeGutterDp,
-              onCurrentPageChanged = { visiblePage ->
-                activePageIndex = visiblePage
-                scope.launch {
-                  stateStore.setLastPage(visiblePage)
-                  stateStore.markPageRead(visiblePage)
-                }
-              },
-              onZoomStateChanged = { zoomed -> isZoomed = zoomed },
-              onReaderTap = { pillRevealTick++ },
-            )
+            when (activeDestination) {
+              AppDestination.PDF_READER -> {
+                PdfReaderScreen(
+                  pdfEngine = pdfEngine,
+                  totalPages = totalPages,
+                  currentPage = activePageIndex,
+                  jumpRequestToken = jumpRequestToken,
+                  themeMode = state.themeMode,
+                  scrollMode = state.scrollMode,
+                  safeGutterDp = state.safeGutterDp,
+                  onCurrentPageChanged = { visiblePage ->
+                    activePageIndex = visiblePage
+                    scope.launch {
+                      stateStore.setLastPage(visiblePage)
+                      stateStore.markPageRead(visiblePage)
+                    }
+                  },
+                  onZoomStateChanged = { zoomed -> isZoomed = zoomed },
+                  onReaderTap = { pillRevealTick++ },
+                )
+              }
+
+              AppDestination.DAILY_INTEL -> {
+                DailyPsuIntelScreen(
+                  briefing = state.savedBriefing,
+                  morningEnabled = state.morningEnabled,
+                  morningHour = state.morningHour,
+                  morningMinute = state.morningMinute,
+                  isScanning = isScanningIntel,
+                  palette = palette,
+                  onOpenSidebar = { scope.launch { drawerState.open() } },
+                  onRunScanNow = {
+                    isScanningIntel = true
+                    val workId = DailyPsuIntelWorker.runNow(applicationContext)
+                    WorkManager.getInstance(applicationContext)
+                      .getWorkInfoByIdLiveData(workId)
+                      .observe(this@MainActivity) { info ->
+                        if (info != null && info.state.isFinished) {
+                          isScanningIntel = false
+                        }
+                        if (info?.state == WorkInfo.State.FAILED) {
+                          isScanningIntel = false
+                        }
+                      }
+                  },
+                  onToggleMorningSchedule = { enabled ->
+                    scope.launch {
+                      stateStore.setMorningSchedule(enabled, state.morningHour, state.morningMinute)
+                    }
+                  },
+                )
+              }
+
+              AppDestination.SYLLABUS_3D -> {
+                BhelCoreSyllabusScreen(
+                  palette = palette,
+                  onOpenSidebar = { scope.launch { drawerState.open() } },
+                  onRecordQuizResult = { correct, total ->
+                    scope.launch {
+                      val acc = if (total <= 0) 0 else ((correct * 100.0) / total).toInt()
+                      val wrong = (total - correct).coerceAtLeast(0)
+                      val negLoss = wrong * 0.25f
+                      stateStore.recordMockAttempt(
+                        label = "Core HR 3D Check",
+                        examCode = state.selectedExamTrack.name,
+                        score = (correct - negLoss).coerceAtLeast(0f),
+                        maxScore = total.toFloat(),
+                        accuracyPct = acc,
+                        negativeLoss = negLoss,
+                        correctCount = correct,
+                        answeredCount = total,
+                      )
+                    }
+                  },
+                  onJumpToPage = { pageIdx ->
+                    activeDestination = AppDestination.PDF_READER
+                    activePageIndex = pageIdx
+                    jumpRequestToken++
+                  },
+                )
+              }
+
+              AppDestination.PRACTICE_ARENA -> {
+                val sec = HandbookTocAndSearchIndex.sectionForPageIndex(activePageIndex)?.sectionNumber ?: 1
+                FlashcardsAndQuizScreen(
+                  activeSectionNumber = sec,
+                  selectedExamTrack = state.selectedExamTrack,
+                  palette = palette,
+                  onOpenSidebar = { scope.launch { drawerState.open() } },
+                  onRecordMockAttempt = { label, examCode, score, maxScore, acc, negLoss, correct, total ->
+                    scope.launch {
+                      stateStore.recordMockAttempt(
+                        label = label,
+                        examCode = examCode,
+                        score = score,
+                        maxScore = maxScore,
+                        accuracyPct = acc,
+                        negativeLoss = negLoss,
+                        correctCount = correct,
+                        answeredCount = total,
+                      )
+                    }
+                  },
+                  onJumpToPage = { pageIdx ->
+                    activeDestination = AppDestination.PDF_READER
+                    activePageIndex = pageIdx
+                    jumpRequestToken++
+                  },
+                )
+              }
+
+              AppDestination.ANALYTICS_CHARTS -> {
+                RealTimeAnalyticsScreen(
+                  state = state,
+                  palette = palette,
+                  onOpenSidebar = { scope.launch { drawerState.open() } },
+                  onExamTrackChange = { track -> scope.launch { stateStore.setSelectedExamTrack(track) } },
+                  onLogMockAttempt = { label, examCode, score, maxScore, wrong, total ->
+                    scope.launch {
+                      val correct = (total - wrong).coerceAtLeast(0)
+                      val acc = if (total <= 0) 0 else ((correct * 100.0) / total).toInt()
+                      val negLoss = if (examCode == "NTPC_CIL_AAI") 0f else wrong * 0.25f
+                      stateStore.recordMockAttempt(
+                        label = label,
+                        examCode = examCode,
+                        score = score,
+                        maxScore = maxScore,
+                        accuracyPct = acc,
+                        negativeLoss = negLoss,
+                        correctCount = correct,
+                        answeredCount = total,
+                      )
+                    }
+                  },
+                )
+              }
+
+              AppDestination.AI_SETTINGS -> {
+                AiAndSettingsScreen(
+                  state = state,
+                  palette = palette,
+                  initialPrimaryKey = primaryKey,
+                  initialSecondaryKey = secondaryKey,
+                  onOpenSidebar = { scope.launch { drawerState.open() } },
+                  onVerifyPrimaryKey = { key -> aiClient.verifyPrimaryKey(key) },
+                  onVerifySecondaryKey = { key -> aiClient.verifySecondaryKey(key) },
+                  onSavePrimaryKey = { key ->
+                    primaryKey = key.trim()
+                    scope.launch { stateStore.savePrimaryAiApiKey(primaryKey) }
+                  },
+                  onSaveSecondaryKey = { key ->
+                    secondaryKey = key.trim()
+                    scope.launch { stateStore.saveSecondaryAiApiKey(secondaryKey) }
+                  },
+                  onThemeChange = { mode -> scope.launch { stateStore.setThemeMode(mode) } },
+                  onDimmerChange = { level -> scope.launch { stateStore.setWarmDimmer(level) } },
+                  onGutterChange = { dp -> scope.launch { stateStore.setSafeGutterDp(dp) } },
+                  onScrollModeChange = { mode -> scope.launch { stateStore.setScrollMode(mode) } },
+                  onExamTrackChange = { track -> scope.launch { stateStore.setSelectedExamTrack(track) } },
+                  onToggleMorningSchedule = { enabled ->
+                    scope.launch {
+                      stateStore.setMorningSchedule(enabled, state.morningHour, state.morningMinute)
+                    }
+                  },
+                )
+              }
+            }
           }
 
           WarmDimmerOverlay(dimmerLevel = state.warmDimmer)
@@ -181,6 +323,7 @@ class MainActivity : ComponentActivity() {
               initialSectionNumber = sec,
               palette = palette,
               onJumpToPage = { pageIdx ->
+                activeDestination = AppDestination.PDF_READER
                 activePageIndex = pageIdx
                 jumpRequestToken++
               },
@@ -195,87 +338,11 @@ class MainActivity : ComponentActivity() {
               aiClient = aiClient,
               primaryApiKey = primaryKey,
               secondaryApiKey = secondaryKey,
-              onOpenSettings = { showUpdatesSheet = false },
+              onOpenSettings = {
+                showChatSheet = false
+                activeDestination = AppDestination.AI_SETTINGS
+              },
               onDismiss = { showChatSheet = false },
-            )
-          }
-
-          if (showIntelSheet) {
-            DailyPsuIntelSheet(
-              briefing = state.savedBriefing,
-              morningEnabled = state.morningEnabled,
-              morningHour = state.morningHour,
-              morningMinute = state.morningMinute,
-              isScanning = isScanningIntel,
-              palette = palette,
-              onRunScanNow = {
-                isScanningIntel = true
-                val workId = DailyPsuIntelWorker.runNow(applicationContext)
-                WorkManager.getInstance(applicationContext)
-                  .getWorkInfoByIdLiveData(workId)
-                  .observe(this@MainActivity) { info ->
-                    if (info != null && info.state.isFinished) {
-                      isScanningIntel = false
-                    }
-                    if (info?.state == WorkInfo.State.FAILED) {
-                      isScanningIntel = false
-                    }
-                  }
-              },
-              onToggleMorningSchedule = { enabled ->
-                scope.launch {
-                  stateStore.setMorningSchedule(enabled, state.morningHour, state.morningMinute)
-                }
-              },
-              onDismiss = { showIntelSheet = false },
-            )
-          }
-
-          if (showQuizSheet) {
-            val sec = HandbookTocAndSearchIndex.sectionForPageIndex(activePageIndex)?.sectionNumber ?: 1
-            FlashcardsAndQuizSheet(
-              activeSectionNumber = sec,
-              palette = palette,
-              onRecordQuizResult = { correct, total ->
-                scope.launch { stateStore.recordQuizResult(correct, total) }
-              },
-              onJumpToPage = { pageIdx ->
-                activePageIndex = pageIdx
-                jumpRequestToken++
-              },
-              onDismiss = { showQuizSheet = false },
-            )
-          }
-
-          if (showBhelSyllabusSheet) {
-            BhelCoreSyllabusSheet(
-              palette = palette,
-              onRecordQuizResult = { correct, total ->
-                scope.launch { stateStore.recordQuizResult(correct, total) }
-              },
-              onJumpToPage = { pageIdx ->
-                activePageIndex = pageIdx
-                jumpRequestToken++
-              },
-              onDismiss = { showBhelSyllabusSheet = false },
-            )
-          }
-
-          if (showAnalyticsSheet) {
-            StudyAnalyticsSheet(
-              state = state,
-              palette = palette,
-              onDismiss = { showAnalyticsSheet = false },
-            )
-          }
-
-          if (showUpdatesSheet) {
-            GitHubUpdatesSheet(
-              totalPages = totalPages,
-              hasPrimaryKey = primaryKey.isNotBlank() || state.hasCustomPrimaryAiKey,
-              hasSecondaryKey = secondaryKey.isNotBlank() || state.hasCustomSecondaryAiKey,
-              palette = palette,
-              onDismiss = { showUpdatesSheet = false },
             )
           }
         }

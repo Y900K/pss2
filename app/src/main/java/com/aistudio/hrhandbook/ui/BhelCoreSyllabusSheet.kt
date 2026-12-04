@@ -14,29 +14,30 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -67,28 +68,28 @@ import com.aistudio.hrhandbook.data.Visual3DStyle
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun BhelCoreSyllabusSheet(
+fun BhelCoreSyllabusScreen(
   palette: ReaderThemePalette,
+  onOpenSidebar: () -> Unit,
   onRecordQuizResult: (correct: Int, total: Int) -> Unit,
   onJumpToPage: (Int) -> Unit,
-  onDismiss: () -> Unit,
 ) {
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var activeTab by remember { mutableIntStateOf(0) } // 0 = Core HR (120Q), 1 = General (120Q)
   var selectedModuleIdx by remember { mutableIntStateOf(0) }
   val modules = BhelCompleteSyllabusCatalog.coreModules
   val currentModule = modules[selectedModuleIdx.coerceIn(0, modules.lastIndex)]
 
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    sheetState = sheetState,
-    containerColor = palette.surface,
+  Surface(
+    color = palette.background,
     contentColor = palette.onSurface,
-    contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+    modifier = Modifier
+      .fillMaxSize()
+      .statusBarsPadding()
+      .navigationBarsPadding(),
   ) {
     Column(
       modifier = Modifier
-        .fillMaxWidth()
+        .fillMaxSize()
         .padding(horizontal = 16.dp),
     ) {
       TopAppBar(
@@ -100,7 +101,7 @@ fun BhelCoreSyllabusSheet(
         title = {
           Column {
             Text(
-              text = "BHEL 240Q Complete Syllabus",
+              text = "3D Core HR & General Blueprint",
               fontSize = 17.sp,
               fontWeight = FontWeight.Bold,
               maxLines = 1,
@@ -111,24 +112,24 @@ fun BhelCoreSyllabusSheet(
               horizontalArrangement = Arrangement.spacedBy(6.dp),
               verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-              CompactBadge("Core HR 120Q", palette)
+              CompactBadge("Core HR Topics I–IX", palette)
               CompactBadge("General 120Q", palette)
               CompactBadge("3D Visuals", palette)
             }
           }
         },
         navigationIcon = {
+          IconButton(onClick = onOpenSidebar) {
+            Icon(Icons.Default.Menu, contentDescription = "Open Sidebar")
+          }
+        },
+        actions = {
           Icon(
             imageVector = Icons.Default.School,
             contentDescription = null,
             tint = palette.accent,
-            modifier = Modifier.padding(start = 8.dp),
+            modifier = Modifier.padding(end = 12.dp),
           )
-        },
-        actions = {
-          IconButton(onClick = onDismiss) {
-            Icon(Icons.Default.Close, contentDescription = "Close")
-          }
         },
       )
 
@@ -197,13 +198,14 @@ fun BhelCoreSyllabusSheet(
           onRecordQuizResult = onRecordQuizResult,
           onJumpToPage = { pageNumber ->
             onJumpToPage((pageNumber - 1).coerceAtLeast(0))
-            onDismiss()
           },
+          modifier = Modifier.weight(1f).fillMaxWidth(),
         )
       } else {
         GeneralSectionBlueprintContent(
           tracks = BhelCompleteSyllabusCatalog.generalSectionTracks,
           palette = palette,
+          modifier = Modifier.weight(1f).fillMaxWidth(),
         )
       }
     }
@@ -217,6 +219,7 @@ private fun CoreModuleContent(
   palette: ReaderThemePalette,
   onRecordQuizResult: (correct: Int, total: Int) -> Unit,
   onJumpToPage: (Int) -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   val accentColor = Color(module.accentHex)
   val selectedAnswers = remember(module.id) { mutableStateMapOf<String, Int>() }
@@ -224,10 +227,7 @@ private fun CoreModuleContent(
 
   LazyColumn(
     verticalArrangement = Arrangement.spacedBy(12.dp),
-    modifier = Modifier
-      .fillMaxWidth()
-      .height(470.dp)
-      .padding(bottom = 18.dp),
+    modifier = modifier.padding(bottom = 18.dp),
   ) {
     // 3D Beveled Gradient Module Header
     item(key = "${module.id}_header") {
@@ -613,13 +613,11 @@ private fun ComparisonTableCard(
 private fun GeneralSectionBlueprintContent(
   tracks: List<GeneralSectionTrack>,
   palette: ReaderThemePalette,
+  modifier: Modifier = Modifier,
 ) {
   LazyColumn(
     verticalArrangement = Arrangement.spacedBy(10.dp),
-    modifier = Modifier
-      .fillMaxWidth()
-      .height(470.dp)
-      .padding(bottom = 18.dp),
+    modifier = modifier.padding(bottom = 18.dp),
   ) {
     items(tracks.size) { idx ->
       val track = tracks[idx]

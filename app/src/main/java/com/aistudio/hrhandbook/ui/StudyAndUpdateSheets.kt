@@ -12,14 +12,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
@@ -51,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aistudio.hrhandbook.BuildConfig
+import com.aistudio.hrhandbook.data.ExamTrack
 import com.aistudio.hrhandbook.data.HandbookQuizAndFlashcards
 import com.aistudio.hrhandbook.data.HandbookTocAndSearchIndex
 import com.aistudio.hrhandbook.data.NegativeMarkingMode
@@ -63,20 +68,28 @@ import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun FlashcardsAndQuizSheet(
+fun FlashcardsAndQuizScreen(
   activeSectionNumber: Int,
+  selectedExamTrack: ExamTrack,
   palette: ReaderThemePalette,
-  onRecordQuizResult: (correct: Int, total: Int) -> Unit,
+  onOpenSidebar: () -> Unit,
+  onRecordMockAttempt: (label: String, examCode: String, score: Float, maxScore: Float, accuracyPct: Int, negativeLoss: Float, correct: Int, total: Int) -> Unit,
   onJumpToPage: (Int) -> Unit,
-  onDismiss: () -> Unit,
 ) {
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var tab by remember { mutableIntStateOf(0) } // 0 = Flashcards, 1 = Practice Quiz
   var filterSectionOnly by remember { mutableStateOf(false) }
   var cardIdx by remember { mutableIntStateOf(0) }
   var cardFlipped by remember { mutableStateOf(false) }
 
-  var markingMode by remember { mutableStateOf(NegativeMarkingMode.PSU_QUARTER) }
+  var markingMode by remember(selectedExamTrack) {
+    mutableStateOf(
+      if (selectedExamTrack == ExamTrack.NTPC_CIL_AAI) {
+        NegativeMarkingMode.ZERO_NEGATIVE
+      } else {
+        NegativeMarkingMode.PSU_QUARTER
+      },
+    )
+  }
   val selectedAnswers = remember { mutableStateMapOf<String, Int>() }
   var quizSubmitted by remember { mutableStateOf(false) }
 
@@ -93,16 +106,17 @@ fun FlashcardsAndQuizSheet(
     list.ifEmpty { HandbookQuizAndFlashcards.mcqs }
   }
 
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    sheetState = sheetState,
-    containerColor = palette.surface,
+  Surface(
+    color = palette.background,
     contentColor = palette.onSurface,
-    contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+    modifier = Modifier
+      .fillMaxSize()
+      .statusBarsPadding()
+      .navigationBarsPadding(),
   ) {
     Column(
       modifier = Modifier
-        .fillMaxWidth()
+        .fillMaxSize()
         .padding(horizontal = 16.dp),
     ) {
       TopAppBar(
@@ -113,7 +127,7 @@ fun FlashcardsAndQuizSheet(
         ),
         title = {
           Text(
-            text = "Flashcards & Practice Quiz",
+            text = "Practice & Flashcards (${selectedExamTrack.shortLabel})",
             fontSize = 17.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -122,17 +136,17 @@ fun FlashcardsAndQuizSheet(
           )
         },
         navigationIcon = {
+          IconButton(onClick = onOpenSidebar) {
+            Icon(Icons.Default.Menu, contentDescription = "Open Sidebar")
+          }
+        },
+        actions = {
           Icon(
             imageVector = Icons.Default.Quiz,
             contentDescription = null,
             tint = palette.accent,
-            modifier = Modifier.padding(start = 8.dp),
+            modifier = Modifier.padding(end = 12.dp),
           )
-        },
-        actions = {
-          IconButton(onClick = onDismiss) {
-            Icon(Icons.Default.Close, contentDescription = "Close")
-          }
         },
       )
 
@@ -242,8 +256,8 @@ fun FlashcardsAndQuizSheet(
         LazyColumn(
           verticalArrangement = Arrangement.spacedBy(10.dp),
           modifier = Modifier
+            .weight(1f)
             .fillMaxWidth()
-            .height(340.dp)
             .padding(bottom = 16.dp),
         ) {
           items(mcqs.size) { idx ->
@@ -328,7 +342,17 @@ fun FlashcardsAndQuizSheet(
                   val summary = HandbookQuizAndFlashcards.scoreQuiz(mcqs, selectedAnswers, markingMode)
                   quizSubmitted = true
                   if (summary.attempted > 0) {
-                    onRecordQuizResult(summary.correct, summary.attempted)
+                    val negLoss = if (markingMode == NegativeMarkingMode.PSU_QUARTER) summary.wrong * 0.25f else 0f
+                    onRecordMockAttempt(
+                      if (filterSectionOnly) "Sec $activeSectionNumber Drill" else "${selectedExamTrack.shortLabel} Quiz",
+                      selectedExamTrack.name,
+                      summary.netScore.toFloat(),
+                      summary.maxScore.toFloat(),
+                      summary.accuracyPercent,
+                      negLoss,
+                      summary.correct,
+                      summary.attempted,
+                    )
                   }
                 },
                 modifier = Modifier.fillMaxWidth(),

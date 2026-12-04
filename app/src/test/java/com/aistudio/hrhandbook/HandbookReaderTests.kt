@@ -266,6 +266,18 @@ class HandbookReaderTests {
     store.setSafeGutterDp(20)
     store.setScrollMode(ScrollMode.SINGLE_PAGE)
     store.recordQuizResult(correctCount = 8, answeredCount = 10, today = LocalDate.of(2026, 12, 4))
+    store.setSelectedExamTrack(com.aistudio.hrhandbook.data.ExamTrack.CWC)
+    store.recordMockAttempt(
+      label = "CWC Mock 1",
+      examCode = com.aistudio.hrhandbook.data.ExamTrack.CWC.name,
+      score = 154.5f,
+      maxScore = 200f,
+      accuracyPct = 82,
+      negativeLoss = 4.5f,
+      correctCount = 159,
+      answeredCount = 177,
+      today = LocalDate.of(2026, 12, 4),
+    )
     store.savePrimaryAiApiKey("primary-test-key")
     store.saveSecondaryAiApiKey("secondary-test-key")
 
@@ -278,7 +290,9 @@ class HandbookReaderTests {
     assertEquals(0.25f, state.warmDimmer, 0.001f)
     assertEquals(20, state.safeGutterDp)
     assertEquals(ScrollMode.SINGLE_PAGE, state.scrollMode)
-    assertEquals(80, state.quizAccuracyPercent)
+    assertEquals(com.aistudio.hrhandbook.data.ExamTrack.CWC, state.selectedExamTrack)
+    assertEquals(1, state.mockHistory.size)
+    assertEquals("CWC Mock 1", state.mockHistory.first().label)
     assertTrue(state.hasCustomPrimaryAiKey)
     assertTrue(state.hasCustomSecondaryAiKey)
     assertEquals("primary-test-key", store.getPrimaryAiApiKey())

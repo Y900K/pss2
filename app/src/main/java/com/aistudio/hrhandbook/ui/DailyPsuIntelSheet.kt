@@ -9,26 +9,27 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -43,18 +44,17 @@ import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun DailyPsuIntelSheet(
+fun DailyPsuIntelScreen(
   briefing: DailyBriefing?,
   morningEnabled: Boolean,
   morningHour: Int,
   morningMinute: Int,
   isScanning: Boolean,
   palette: ReaderThemePalette,
+  onOpenSidebar: () -> Unit,
   onRunScanNow: () -> Unit,
   onToggleMorningSchedule: (Boolean) -> Unit,
-  onDismiss: () -> Unit,
 ) {
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val countdowns = remember { DailyPsuIntelPrompt.computeTargetCountdowns(LocalDate.now()) }
   val activeBriefing = briefing ?: remember {
     DailyPsuIntelPrompt.buildOfflineFallbackBriefing(
@@ -63,16 +63,17 @@ fun DailyPsuIntelSheet(
     )
   }
 
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    sheetState = sheetState,
-    containerColor = palette.surface,
+  Surface(
+    color = palette.background,
     contentColor = palette.onSurface,
-    contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+    modifier = Modifier
+      .fillMaxSize()
+      .statusBarsPadding()
+      .navigationBarsPadding(),
   ) {
     Column(
       modifier = Modifier
-        .fillMaxWidth()
+        .fillMaxSize()
         .padding(horizontal = 16.dp),
     ) {
       TopAppBar(
@@ -104,25 +105,25 @@ fun DailyPsuIntelSheet(
           }
         },
         navigationIcon = {
+          IconButton(onClick = onOpenSidebar) {
+            Icon(Icons.Default.Menu, contentDescription = "Open Sidebar")
+          }
+        },
+        actions = {
           Icon(
             imageVector = Icons.Default.Radar,
             contentDescription = null,
             tint = palette.accent,
-            modifier = Modifier.padding(start = 8.dp),
+            modifier = Modifier.padding(end = 12.dp),
           )
-        },
-        actions = {
-          IconButton(onClick = onDismiss) {
-            Icon(Icons.Default.Close, contentDescription = "Close")
-          }
         },
       )
 
       LazyColumn(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
+          .weight(1f)
           .fillMaxWidth()
-          .height(460.dp)
           .padding(bottom = 18.dp),
       ) {
         item {
