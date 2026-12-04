@@ -91,7 +91,7 @@ jobs:
         run: |
           set -o pipefail
           if ! gradle :app:testDebugUnitTest -PappVersionCode=${{ github.run_number }} --no-daemon 2>&1 | tee test.log; then
-            ERR_LINE=$(grep -E "^e: |error:|FAILURE:|FAILED" test.log | head -n 15 | tr '\n' ' ')
+            ERR_LINE=$(grep -B 1 -A 8 "FAILED" test.log | head -n 30 | tr '\n' ' ')
             echo "::error title=Unit Test Failure::${ERR_LINE:-Check test logs}"
             exit 1
           fi

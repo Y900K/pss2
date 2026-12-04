@@ -263,6 +263,9 @@ class HandbookReaderTests {
     val store = ReadingStateStore(context)
     store.setLastPage(14)
     store.markPageRead(14)
+    store.setLaunchStraightToPdf(true)
+    assertTrue(store.state.first().launchStraightToPdf)
+    store.setLaunchStraightToPdf(false)
     store.toggleBookmark(14)
     store.setPageNote(14, "Check ₹25,000 PF ceiling")
     store.setThemeMode(ReaderThemeMode.AMOLED_BLACK)
@@ -497,19 +500,6 @@ class HandbookReaderTests {
     val parsed = RealtimeAiStreamClient.parsePrimarySseLine(json)
     assertNotNull(parsed)
     assertEquals("Visible answer", parsed?.text)
-  }
-
-  @Test
-  fun coldStartLastPageAndLaunchPrefPersist() = runTest {
-    val context = ApplicationProvider.getApplicationContext<Context>()
-    val store = ReadingStateStore(context)
-    store.setLastPage(14)
-    store.setLaunchStraightToPdf(true)
-    val restored = store.state.first()
-    assertEquals(14, restored.lastPage)
-    assertTrue(restored.launchStraightToPdf)
-    store.setLaunchStraightToPdf(false)
-    assertFalse(store.state.first().launchStraightToPdf)
   }
 
   @Test
