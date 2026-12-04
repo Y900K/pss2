@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
@@ -109,6 +110,7 @@ fun HiddenSidebarScaffold(
   onOpenChatbot: () -> Unit,
   onOpenDailyIntel: () -> Unit,
   onOpenFlashcardsQuiz: () -> Unit,
+  onOpenBhelSyllabus: () -> Unit,
   onOpenAnalytics: () -> Unit,
   onOpenUpdates: () -> Unit,
   content: @Composable () -> Unit,
@@ -169,6 +171,10 @@ fun HiddenSidebarScaffold(
           onOpenFlashcardsQuiz = {
             scope.launch { drawerState.close() }
             onOpenFlashcardsQuiz()
+          },
+          onOpenBhelSyllabus = {
+            scope.launch { drawerState.close() }
+            onOpenBhelSyllabus()
           },
           onOpenAnalytics = {
             scope.launch { drawerState.close() }
@@ -320,6 +326,7 @@ private fun SidebarContent(
   onSaveSecondaryKey: (String) -> Unit,
   onOpenDailyIntel: () -> Unit,
   onOpenFlashcardsQuiz: () -> Unit,
+  onOpenBhelSyllabus: () -> Unit,
   onOpenAnalytics: () -> Unit,
   onOpenUpdates: () -> Unit,
 ) {
@@ -368,6 +375,13 @@ private fun SidebarContent(
         SidebarToolButton("Analytics", Icons.Default.Analytics, palette, onOpenAnalytics, Modifier.weight(1f).fillMaxHeight())
         SidebarToolButton("Updates", Icons.Default.SystemUpdate, palette, onOpenUpdates, Modifier.weight(1f).fillMaxHeight())
       }
+      SidebarToolButton(
+        label = "BHEL 240Q Core HR Syllabus (3D)",
+        icon = Icons.Default.School,
+        palette = palette,
+        onClick = onOpenBhelSyllabus,
+        modifier = Modifier.fillMaxWidth(),
+      )
     }
 
     Spacer(Modifier.height(10.dp))

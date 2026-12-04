@@ -30,6 +30,7 @@ import com.aistudio.hrhandbook.data.ReaderPreferencesState
 import com.aistudio.hrhandbook.data.ReadingStateStore
 import com.aistudio.hrhandbook.intel.DailyPsuIntelWorker
 import com.aistudio.hrhandbook.pdf.PdfRendererEngine
+import com.aistudio.hrhandbook.ui.BhelCoreSyllabusSheet
 import com.aistudio.hrhandbook.ui.CompactChatbotSheet
 import com.aistudio.hrhandbook.ui.DailyPsuIntelSheet
 import com.aistudio.hrhandbook.ui.FlashcardsAndQuizSheet
@@ -86,6 +87,7 @@ class MainActivity : ComponentActivity() {
       var showChatSheet by remember { mutableStateOf(false) }
       var showIntelSheet by remember { mutableStateOf(false) }
       var showQuizSheet by remember { mutableStateOf(false) }
+      var showBhelSyllabusSheet by remember { mutableStateOf(false) }
       var showAnalyticsSheet by remember { mutableStateOf(false) }
       var showUpdatesSheet by remember { mutableStateOf(false) }
       var isScanningIntel by remember { mutableStateOf(false) }
@@ -147,6 +149,7 @@ class MainActivity : ComponentActivity() {
             onOpenChatbot = { showChatSheet = true },
             onOpenDailyIntel = { showIntelSheet = true },
             onOpenFlashcardsQuiz = { showQuizSheet = true },
+            onOpenBhelSyllabus = { showBhelSyllabusSheet = true },
             onOpenAnalytics = { showAnalyticsSheet = true },
             onOpenUpdates = { showUpdatesSheet = true },
           ) {
@@ -241,6 +244,20 @@ class MainActivity : ComponentActivity() {
                 jumpRequestToken++
               },
               onDismiss = { showQuizSheet = false },
+            )
+          }
+
+          if (showBhelSyllabusSheet) {
+            BhelCoreSyllabusSheet(
+              palette = palette,
+              onRecordQuizResult = { correct, total ->
+                scope.launch { stateStore.recordQuizResult(correct, total) }
+              },
+              onJumpToPage = { pageIdx ->
+                activePageIndex = pageIdx
+                jumpRequestToken++
+              },
+              onDismiss = { showBhelSyllabusSheet = false },
             )
           }
 

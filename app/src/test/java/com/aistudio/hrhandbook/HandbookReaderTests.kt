@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.aistudio.hrhandbook.ai.AiProvider
 import com.aistudio.hrhandbook.ai.AiStreamEvent
 import com.aistudio.hrhandbook.ai.RealtimeAiStreamClient
+import com.aistudio.hrhandbook.data.BhelCompleteSyllabusCatalog
 import com.aistudio.hrhandbook.data.EncryptedKeyStore
 import com.aistudio.hrhandbook.data.HandbookQuizAndFlashcards
 import com.aistudio.hrhandbook.data.HandbookTocAndSearchIndex
@@ -285,6 +286,55 @@ class HandbookReaderTests {
   }
 
   @Test
+  fun bhelCompleteSyllabusCatalogCovers10ModulesAnd120QGeneralSection() {
+    val modules = BhelCompleteSyllabusCatalog.coreModules
+    assertEquals(10, modules.size)
+    assertEquals(
+      listOf(
+        "Topic-I",
+        "Topic-II",
+        "Topic-III",
+        "Topic-IV",
+        "Topic-V",
+        "Topic-VI",
+        "Topic-VII",
+        "Topic-VIII-A",
+        "Topic-VIII-B",
+        "Topic-IX",
+      ),
+      modules.map { it.topicCode },
+    )
+
+    modules.forEach { mod ->
+      assertTrue("${mod.topicCode} relatedPdfPage invalid", mod.relatedPdfPage in 1..30)
+      assertTrue("${mod.topicCode} subtopics empty", mod.subtopics.isNotEmpty())
+      assertTrue("${mod.topicCode} keyFacts empty", mod.keyFacts.isNotEmpty())
+      assertTrue("${mod.topicCode} visual3D nodes empty", mod.visual3D.nodes.isNotEmpty())
+      assertTrue("${mod.topicCode} comparisonTable empty", mod.comparisonTable.rows.isNotEmpty())
+      assertTrue("${mod.topicCode} mcqs empty", mod.mcqs.isNotEmpty())
+      mod.mcqs.forEach { q ->
+        assertTrue(q.correctIndex in q.options.indices)
+      }
+    }
+
+    val topic4 = modules.first { it.topicCode == "Topic-IV" }
+    val topic4Text = (topic4.subtopics + topic4.keyFacts).joinToString(" ")
+    assertTrue(topic4Text.contains("Fatigue", ignoreCase = true))
+    assertTrue(topic4Text.contains("Monotony", ignoreCase = true))
+
+    val topic7 = modules.first { it.topicCode == "Topic-VII" }
+    val topic7Text = (topic7.subtopics + topic7.keyFacts + topic7.comparisonTable.rows.flatten()).joinToString(" ")
+    assertTrue(topic7Text.contains("25,000") || topic7Text.contains("25k"))
+    assertTrue(topic7Text.contains("2025"))
+
+    assertEquals(120, BhelCompleteSyllabusCatalog.CORE_HR_QUESTION_COUNT)
+    assertEquals(120, BhelCompleteSyllabusCatalog.GENERAL_SECTION_QUESTION_COUNT)
+    assertEquals(240, BhelCompleteSyllabusCatalog.TOTAL_EXAM_QUESTIONS)
+    assertEquals(120, BhelCompleteSyllabusCatalog.totalGeneralQuestions())
+    assertEquals(listOf(50, 20, 50), BhelCompleteSyllabusCatalog.generalSectionTracks.map { it.totalQuestions })
+  }
+
+  @Test
   fun zeroOutdatedContentAndZeroBrandDisclosureAudit() {
     // 1. Check in-memory Handbook index and Quiz/Flashcards for outdated figures
     val allTexts = buildList {
@@ -303,6 +353,17 @@ class HandbookReaderTests {
       HandbookQuizAndFlashcards.mcqs.forEach {
         add(it.question)
         add(it.explanation)
+      }
+      BhelCompleteSyllabusCatalog.coreModules.forEach { mod ->
+        add(mod.title)
+        add(mod.subtitle)
+        addAll(mod.subtopics)
+        addAll(mod.keyFacts)
+        addAll(mod.comparisonTable.rows.flatten())
+        mod.mcqs.forEach { q ->
+          add(q.question)
+          add(q.explanation)
+        }
       }
     }
 
@@ -334,7 +395,7 @@ class HandbookReaderTests {
 
       // 3. Brand/device/provider disclosure audit across all non-binary project files
       val forbiddenPattern = String(
-        java.util.Base64.getDecoder().decode("bW90b3JvbGF8ZWRnZTcwfGVkZ2UgNzB8ZWRnZV83MHxnZW1pbml8bnZpZGlh"),
+        java.util.Base64.getDecoder().decode("bW90b3JvbGF8ZWRnZTcwfGVkZ2UgNzB8ZWRnZV83MHxyZWFsbWV8Z2VtaW5pfG52aWRpYQ=="),
       )
       val forbiddenRegex = Regex(forbiddenPattern, RegexOption.IGNORE_CASE)
       val sourceRoot = File(repoRoot, "app/src/main")
