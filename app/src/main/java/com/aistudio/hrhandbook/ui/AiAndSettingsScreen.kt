@@ -117,6 +117,7 @@ fun AiAndSettingsScreen(
   var isCheckingUpdate by remember { mutableStateOf(false) }
   var updateInfo by remember { mutableStateOf<ReleaseUpdateInfo?>(null) }
   var updateError by remember { mutableStateOf("") }
+  val updater = remember { GitHubReleaseUpdater() }
 
   Surface(
     color = palette.background,
@@ -500,7 +501,7 @@ fun AiAndSettingsScreen(
                 scope.launch {
                   isCheckingUpdate = true
                   updateError = ""
-                  GitHubReleaseUpdater.checkLatestRelease(BuildConfig.VERSION_NAME)
+                  updater.checkLatestRelease(BuildConfig.VERSION_NAME)
                     .onSuccess { updateInfo = it }
                     .onFailure { updateError = it.message ?: "Update check failed" }
                   isCheckingUpdate = false
@@ -514,7 +515,7 @@ fun AiAndSettingsScreen(
               Text(updateError, fontSize = 12.sp, color = palette.onSurfaceMuted)
             }
             updateInfo?.let { info ->
-              Text("${info.latestVersionName} (${info.tagName})", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+              Text("${info.releaseName} (${info.tagName})", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
               if (info.apkDownloadUrl.isNotBlank()) {
                 OutlinedButton(
                   onClick = {

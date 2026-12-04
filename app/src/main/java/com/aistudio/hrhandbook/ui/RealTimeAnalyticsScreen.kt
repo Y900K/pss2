@@ -272,7 +272,7 @@ fun RealTimeAnalyticsScreen(
         }
 
         // 4. Live Target Exam Countdowns
-        items(countdowns, key = { it.name }) { item ->
+        items(countdowns, key = { "${it.organization}_${it.role}" }) { item ->
           Surface(
             shape = RoundedCornerShape(12.dp),
             color = palette.surfaceVariant,
@@ -285,7 +285,7 @@ fun RealTimeAnalyticsScreen(
                 modifier = Modifier.fillMaxWidth(),
               ) {
                 Text(
-                  text = item.name,
+                  text = "${item.organization} — ${item.role}",
                   fontSize = 13.sp,
                   fontWeight = FontWeight.SemiBold,
                   modifier = Modifier.weight(1f),
@@ -294,7 +294,7 @@ fun RealTimeAnalyticsScreen(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                  text = item.countdownLabel,
+                  text = item.statusLabel,
                   fontSize = 11.sp,
                   fontWeight = FontWeight.Bold,
                   color = palette.accent,
@@ -302,7 +302,7 @@ fun RealTimeAnalyticsScreen(
                   softWrap = false,
                 )
               }
-              Text("${item.advt} · ${item.statusNote}", fontSize = 11.sp, color = palette.onSurfaceMuted)
+              Text(item.milestone, fontSize = 11.sp, color = palette.onSurfaceMuted)
             }
           }
         }
