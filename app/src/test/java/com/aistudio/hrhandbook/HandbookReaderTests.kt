@@ -265,7 +265,7 @@ class HandbookReaderTests {
     store.setWarmDimmer(0.25f)
     store.setSafeGutterDp(20)
     store.setScrollMode(ScrollMode.SINGLE_PAGE)
-    store.recordQuizResult(correct = 8, total = 10, today = LocalDate.of(2026, 12, 4))
+    store.recordQuizResult(correctCount = 8, answeredCount = 10, today = LocalDate.of(2026, 12, 4))
     store.savePrimaryAiApiKey("primary-test-key")
     store.saveSecondaryAiApiKey("secondary-test-key")
 
