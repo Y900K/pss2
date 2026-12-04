@@ -173,7 +173,7 @@ class MainActivity : ComponentActivity() {
           WarmDimmerOverlay(dimmerLevel = state.warmDimmer)
 
           if (showVisualSheet) {
-            val sec = HandbookTocAndSearchIndex.sectionForPageIndex(activePageIndex).sectionNumber
+            val sec = HandbookTocAndSearchIndex.sectionForPageIndex(activePageIndex)?.sectionNumber ?: 1
             VisualConceptSheet(
               initialSectionNumber = sec,
               palette = palette,
@@ -229,7 +229,7 @@ class MainActivity : ComponentActivity() {
           }
 
           if (showQuizSheet) {
-            val sec = HandbookTocAndSearchIndex.sectionForPageIndex(activePageIndex).sectionNumber
+            val sec = HandbookTocAndSearchIndex.sectionForPageIndex(activePageIndex)?.sectionNumber ?: 1
             FlashcardsAndQuizSheet(
               activeSectionNumber = sec,
               palette = palette,

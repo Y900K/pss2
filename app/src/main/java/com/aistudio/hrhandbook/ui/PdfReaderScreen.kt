@@ -401,7 +401,7 @@ private fun PdfPageCard(
           .padding(8.dp),
       ) {
         Text(
-          text = "${section.code} · p.${pageIndex + 1}/$totalPages",
+          text = "${section?.code ?: "Roadmap"} · p.${pageIndex + 1}/$totalPages",
           fontSize = 10.sp,
           fontWeight = FontWeight.Medium,
           color = palette.onSurfaceMuted,

@@ -227,7 +227,7 @@ fun HiddenSidebarScaffold(
               )
             }
             Text(
-              text = "${section.code} · p.${currentPageIndex + 1}/$totalPages",
+              text = "${section?.code ?: "Roadmap"} · p.${currentPageIndex + 1}/$totalPages",
               fontSize = 12.sp,
               fontWeight = FontWeight.SemiBold,
               color = palette.onSurface,

@@ -85,7 +85,7 @@ fun CompactChatbotSheet(
       ChatBubbleMessage(
         id = 1L,
         isUser = false,
-        text = "Grounded on p.${activePageIndex + 1} (${section.code}: ${section.title}). Ask for concise <=200-word explanations, Nov 2026 updates, or PSU HR exam traps.",
+        text = "Grounded on p.${activePageIndex + 1} (${section?.code ?: "Roadmap"}: ${section?.title ?: "Master Roadmap & Overview"}). Ask for concise <=200-word explanations, Nov 2026 updates, or PSU HR exam traps.",
         metaLabel = "Ready",
       ),
     )
@@ -206,7 +206,7 @@ fun CompactChatbotSheet(
               horizontalArrangement = Arrangement.spacedBy(6.dp),
               verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-              CompactBadge("${section.code} · p.${activePageIndex + 1}", palette)
+              CompactBadge("${section?.code ?: "Roadmap"} · p.${activePageIndex + 1}", palette)
               CompactBadge("<=200 words", palette)
             }
           }
