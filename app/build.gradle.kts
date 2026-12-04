@@ -1,7 +1,8 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
-  alias(libs.plugins.secrets)
 }
 
 android {
@@ -19,6 +20,20 @@ android {
     versionName = if (ciBuildNumber > 1) "1.0.$ciBuildNumber" else "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val envFile = rootProject.file(".env").takeIf { it.exists() } ?: rootProject.file(".env.example")
+    val envProps = Properties().apply {
+      if (envFile.exists()) envFile.inputStream().use { load(it) }
+    }
+    fun envSecret(key: String): String {
+      val raw = (envProps.getProperty(key) ?: System.getenv(key) ?: "").trim()
+        .removeSurrounding("\"")
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+      return "\"$raw\""
+    }
+    buildConfigField("String", "PRIMARY_AI_API_KEY", envSecret("PRIMARY_AI_API_KEY"))
+    buildConfigField("String", "SECONDARY_AI_API_KEY", envSecret("SECONDARY_AI_API_KEY"))
   }
 
   signingConfigs {
@@ -61,11 +76,6 @@ android {
     abortOnError = false
     checkReleaseBuilds = false
   }
-}
-
-secrets {
-  propertiesFileName = ".env"
-  defaultPropertiesFileName = ".env.example"
 }
 
 dependencies {
