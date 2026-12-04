@@ -90,7 +90,7 @@ class GitHubReleaseUpdater(
       remoteText: String,
       currentVersionName: String,
     ): Boolean {
-      val versionRegex = Regex("""\b(\d+)\.(\d+)(?:\.(\d+))?\b""")
+      val versionRegex = Regex("""(?:^|[^0-9.])(\d+)\.(\d+)(?:\.(\d+))?\b""")
       val currentMatch = versionRegex.find(currentVersionName) ?: return false
       val curTuple = listOf(
         currentMatch.groupValues[1].toIntOrNull() ?: 0,
