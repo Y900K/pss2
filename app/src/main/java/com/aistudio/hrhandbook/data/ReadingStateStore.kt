@@ -22,6 +22,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
+import java.security.Security
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import javax.crypto.Cipher
@@ -212,15 +213,14 @@ class EncryptedKeyStore {
   }
 
   private fun getOrCreateSecretKey(): SecretKey {
-    val isRobolectric = Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
-    if (isRobolectric) {
+    if (Security.getProvider(ANDROID_KEYSTORE) == null) {
       return SecretKeySpec(FALLBACK_TEST_KEY, "AES")
     }
     return runCatching {
       val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
       (keyStore.getKey(KEY_ALIAS, null) as? SecretKey) ?: createAndroidKeystoreKey()
     }.getOrElse {
-      // Regenerate compromised/invalidated alias cleanly instead of using a static key on real devices
+      // Regenerate invalidated alias cleanly instead of using a static key on real devices
       runCatching {
         val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         ks.deleteEntry(KEY_ALIAS)
