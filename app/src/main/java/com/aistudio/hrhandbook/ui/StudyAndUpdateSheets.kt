@@ -226,7 +226,6 @@ fun FlashcardsAndQuizScreen(
           OutlinedButton(
             onClick = {
               onJumpToPage((current.pageNumber - 1).coerceAtLeast(0))
-              onDismiss()
             },
             modifier = Modifier.weight(1f).fillMaxHeight(),
           ) {
