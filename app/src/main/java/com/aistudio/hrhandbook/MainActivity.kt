@@ -196,8 +196,6 @@ class MainActivity : ComponentActivity() {
                       stateStore.setMorningSchedule(enabled, state.morningHour, state.morningMinute)
                     }
                   },
-                  onExportBackup = { stateStore.exportProgressBackupJson() },
-                  onImportBackup = { json -> stateStore.importProgressBackupJson(json) },
                 )
               }
 

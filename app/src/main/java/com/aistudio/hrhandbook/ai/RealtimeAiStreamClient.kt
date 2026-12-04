@@ -396,7 +396,7 @@ class RealtimeAiStreamClient(
   ): Result<List<AiGeneratedMcq>> = withContext(Dispatchers.IO) {
     runCatching {
       val pageContext = HandbookTocAndSearchIndex.getPageContextForAi(activePageIndex)
-      val avoidList = excludeQuestions.takeLast(12).joinToString(" | ")
+      val avoidList = excludeQuestions.toList().takeLast(12).joinToString(" | ")
       val prompt = """
         Generate exactly 5 unique, high-yield PSU HR CBT MCQs for $examTrackLabel based on:
         $pageContext
