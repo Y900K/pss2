@@ -37,6 +37,7 @@ import com.aistudio.hrhandbook.pdf.PdfRendererEngine
 import com.aistudio.hrhandbook.ui.AiAndSettingsScreen
 import com.aistudio.hrhandbook.ui.AppDestination
 import com.aistudio.hrhandbook.ui.BhelCoreSyllabusScreen
+import com.aistudio.hrhandbook.ui.CommandCenterScreen
 import com.aistudio.hrhandbook.ui.CompactChatbotSheet
 import com.aistudio.hrhandbook.ui.DailyPsuIntelScreen
 import com.aistudio.hrhandbook.ui.FlashcardsAndQuizScreen
@@ -47,7 +48,9 @@ import com.aistudio.hrhandbook.ui.ReaderThemeFilters
 import com.aistudio.hrhandbook.ui.RealTimeAnalyticsScreen
 import com.aistudio.hrhandbook.ui.VisualConceptSheet
 import com.aistudio.hrhandbook.ui.WarmDimmerOverlay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 class MainActivity : ComponentActivity() {
 
@@ -80,9 +83,11 @@ class MainActivity : ComponentActivity() {
       val scope = rememberCoroutineScope()
       val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
-      var activeDestination by rememberSaveable { mutableStateOf(AppDestination.PDF_READER) }
+      var activeDestination by rememberSaveable { mutableStateOf(AppDestination.HOME_COMMAND) }
+      var hasAppliedLaunchPref by rememberSaveable { mutableStateOf(false) }
       var totalPages by remember { mutableIntStateOf(HandbookTocAndSearchIndex.TOTAL_PAGES) }
-      var activePageIndex by remember { mutableIntStateOf(state.lastPage) }
+      var activePageIndex by remember { mutableIntStateOf(0) }
+      var hasRestoredInitialPage by rememberSaveable { mutableStateOf(false) }
       var jumpRequestToken by remember { mutableIntStateOf(0) }
       var isZoomed by remember { mutableStateOf(false) }
       var pillRevealTick by remember { mutableIntStateOf(0) }
@@ -93,11 +98,35 @@ class MainActivity : ComponentActivity() {
       var showVisualSheet by remember { mutableStateOf(false) }
       var showChatSheet by remember { mutableStateOf(false) }
       var isScanningIntel by remember { mutableStateOf(false) }
+      var activeScanWorkId by remember { mutableStateOf<UUID?>(null) }
 
       LaunchedEffect(Unit) {
         totalPages = pdfEngine.getPageCount().coerceAtLeast(1)
         primaryKey = stateStore.getPrimaryAiApiKey()
         secondaryKey = stateStore.getSecondaryAiApiKey()
+        val initialPrefs = stateStore.state.first()
+        if (!hasRestoredInitialPage) {
+          activePageIndex = initialPrefs.lastPage.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
+          hasRestoredInitialPage = true
+        }
+        if (!hasAppliedLaunchPref) {
+          if (initialPrefs.launchStraightToPdf && !openIntelFromNotification) {
+            activeDestination = AppDestination.PDF_READER
+          }
+          hasAppliedLaunchPref = true
+        }
+      }
+
+      LaunchedEffect(activeScanWorkId) {
+        val workId = activeScanWorkId ?: return@LaunchedEffect
+        WorkManager.getInstance(applicationContext)
+          .getWorkInfoByIdFlow(workId)
+          .collect { info ->
+            if (info != null && info.state.isFinished) {
+              isScanningIntel = false
+              activeScanWorkId = null
+            }
+          }
       }
 
       LaunchedEffect(openIntelFromNotification) {
@@ -115,11 +144,11 @@ class MainActivity : ComponentActivity() {
         }
       }
 
-      BackHandler(enabled = drawerState.isOpen || activeDestination != AppDestination.PDF_READER) {
+      BackHandler(enabled = drawerState.isOpen || activeDestination != AppDestination.HOME_COMMAND) {
         if (drawerState.isOpen) {
           scope.launch { drawerState.close() }
         } else {
-          activeDestination = AppDestination.PDF_READER
+          activeDestination = AppDestination.HOME_COMMAND
         }
       }
 
@@ -147,6 +176,25 @@ class MainActivity : ComponentActivity() {
             onOpenChatbot = { showChatSheet = true },
           ) {
             when (activeDestination) {
+              AppDestination.HOME_COMMAND -> {
+                CommandCenterScreen(
+                  state = state,
+                  activePageIndex = activePageIndex,
+                  totalPages = totalPages,
+                  palette = palette,
+                  onOpenSidebar = { scope.launch { drawerState.open() } },
+                  onContinueReading = { pageIdx ->
+                    activeDestination = AppDestination.PDF_READER
+                    activePageIndex = pageIdx.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
+                    jumpRequestToken++
+                  },
+                  onOpenVisuals = { showVisualSheet = true },
+                  onOpenChatbot = { showChatSheet = true },
+                  onNavigate = { dest -> activeDestination = dest },
+                  onExamTrackChange = { track -> scope.launch { stateStore.setSelectedExamTrack(track) } },
+                )
+              }
+
               AppDestination.PDF_READER -> {
                 PdfReaderScreen(
                   pdfEngine = pdfEngine,
@@ -179,17 +227,7 @@ class MainActivity : ComponentActivity() {
                   onOpenSidebar = { scope.launch { drawerState.open() } },
                   onRunScanNow = {
                     isScanningIntel = true
-                    val workId = DailyPsuIntelWorker.runNow(applicationContext)
-                    WorkManager.getInstance(applicationContext)
-                      .getWorkInfoByIdLiveData(workId)
-                      .observe(this@MainActivity) { info ->
-                        if (info != null && info.state.isFinished) {
-                          isScanningIntel = false
-                        }
-                        if (info?.state == WorkInfo.State.FAILED) {
-                          isScanningIntel = false
-                        }
-                      }
+                    activeScanWorkId = DailyPsuIntelWorker.runNow(applicationContext)
                   },
                   onToggleMorningSchedule = { enabled ->
                     scope.launch {
@@ -315,6 +353,9 @@ class MainActivity : ComponentActivity() {
                   onGutterChange = { dp -> scope.launch { stateStore.setSafeGutterDp(dp) } },
                   onScrollModeChange = { mode -> scope.launch { stateStore.setScrollMode(mode) } },
                   onExamTrackChange = { track -> scope.launch { stateStore.setSelectedExamTrack(track) } },
+                  onToggleLaunchToPdf = { enabled ->
+                    scope.launch { stateStore.setLaunchStraightToPdf(enabled) }
+                  },
                   onToggleMorningSchedule = { enabled ->
                     scope.launch {
                       stateStore.setMorningSchedule(enabled, state.morningHour, state.morningMinute)

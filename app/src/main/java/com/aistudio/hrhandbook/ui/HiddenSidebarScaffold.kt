@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Quiz
@@ -72,6 +73,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 enum class AppDestination(val label: String) {
+  HOME_COMMAND("Command Center"),
   PDF_READER("PDF Handbook (30p)"),
   DAILY_INTEL("Daily PSU Intel"),
   SYLLABUS_3D("3D Syllabus & 240Q"),
@@ -154,14 +156,14 @@ fun HiddenSidebarScaffold(
     Box(modifier = Modifier.fillMaxSize()) {
       content()
 
-      // Left-edge 40px exclusion strip for Curved-Edge AMOLED glass across all workspaces
+      // Left-edge 96px exclusion strip for Curved-Edge AMOLED glass across all workspaces
       Box(
         modifier = Modifier
           .fillMaxHeight()
-          .width(20.dp)
+          .width(32.dp)
           .align(Alignment.CenterStart)
           .systemGestureExclusion { layoutCoords ->
-            Rect(0f, 0f, 40f, layoutCoords.size.height.toFloat())
+            Rect(0f, 0f, 96f, layoutCoords.size.height.toFloat())
           },
       )
 
@@ -312,6 +314,14 @@ private fun SidebarContent(
 
     // App-Wide Full-Screen Workspace Switcher (not tied to PDF)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      SidebarWorkspaceButton(
+        label = "Command Center Home",
+        icon = Icons.Default.Home,
+        selected = activeDestination == AppDestination.HOME_COMMAND,
+        palette = palette,
+        onClick = { onSelectDestination(AppDestination.HOME_COMMAND) },
+        modifier = Modifier.fillMaxWidth().height(42.dp),
+      )
       Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),

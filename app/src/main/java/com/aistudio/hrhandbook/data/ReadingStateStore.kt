@@ -1,6 +1,7 @@
 package com.aistudio.hrhandbook.data
 
 import android.content.Context
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -159,6 +160,7 @@ data class ReaderPreferencesState(
   val mockHistory: List<MockHistoryPoint> = emptyList(),
   val seenQuestionIds: Set<String> = emptySet(),
   val chatSessions: List<ChatSessionRecord> = emptyList(),
+  val launchStraightToPdf: Boolean = false,
 ) {
   val readPagesCount: Int get() = readPages.size
   val quizAccuracyPercent: Int
@@ -210,24 +212,35 @@ class EncryptedKeyStore {
   }
 
   private fun getOrCreateSecretKey(): SecretKey {
+    val isRobolectric = Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
+    if (isRobolectric) {
+      return SecretKeySpec(FALLBACK_TEST_KEY, "AES")
+    }
     return runCatching {
       val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-      (keyStore.getKey(KEY_ALIAS, null) as? SecretKey) ?: run {
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-        val spec = KeyGenParameterSpec.Builder(
-          KEY_ALIAS,
-          KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-        )
-          .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-          .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-          .setKeySize(256)
-          .build()
-        generator.init(spec)
-        generator.generateKey()
-      }
+      (keyStore.getKey(KEY_ALIAS, null) as? SecretKey) ?: createAndroidKeystoreKey()
     }.getOrElse {
-      SecretKeySpec(FALLBACK_TEST_KEY, "AES")
+      // Regenerate compromised/invalidated alias cleanly instead of using a static key on real devices
+      runCatching {
+        val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        ks.deleteEntry(KEY_ALIAS)
+      }
+      createAndroidKeystoreKey()
     }
+  }
+
+  private fun createAndroidKeystoreKey(): SecretKey {
+    val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+    val spec = KeyGenParameterSpec.Builder(
+      KEY_ALIAS,
+      KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+    )
+      .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+      .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+      .setKeySize(256)
+      .build()
+    generator.init(spec)
+    return generator.generateKey()
   }
 }
 
@@ -265,6 +278,7 @@ class ReadingStateStore(
     private val KEY_MOCK_HISTORY = stringPreferencesKey("mock_history_json")
     private val KEY_SEEN_QUESTIONS = stringSetPreferencesKey("seen_question_ids")
     private val KEY_CHAT_SESSIONS = stringPreferencesKey("chat_sessions_json")
+    private val KEY_LAUNCH_TO_PDF = booleanPreferencesKey("launch_straight_to_pdf")
   }
 
   val state: Flow<ReaderPreferencesState> = context.readerDataStore.data.map { prefs ->
@@ -318,11 +332,16 @@ class ReadingStateStore(
       mockHistory = decodeMockHistory(prefs[KEY_MOCK_HISTORY]),
       seenQuestionIds = prefs[KEY_SEEN_QUESTIONS] ?: emptySet(),
       chatSessions = decodeChatSessions(prefs[KEY_CHAT_SESSIONS]),
+      launchStraightToPdf = prefs[KEY_LAUNCH_TO_PDF] ?: false,
     )
   }
 
   suspend fun setSelectedExamTrack(track: ExamTrack) {
     context.readerDataStore.edit { it[KEY_EXAM_TRACK] = track.name }
+  }
+
+  suspend fun setLaunchStraightToPdf(enabled: Boolean) {
+    context.readerDataStore.edit { it[KEY_LAUNCH_TO_PDF] = enabled }
   }
 
   suspend fun markQuestionsSeen(ids: Collection<String>) {

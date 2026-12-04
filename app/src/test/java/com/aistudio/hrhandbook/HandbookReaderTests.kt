@@ -18,6 +18,7 @@ import com.aistudio.hrhandbook.data.ReadingStateStore
 import com.aistudio.hrhandbook.data.ScrollMode
 import com.aistudio.hrhandbook.intel.DailyPsuIntelPrompt
 import com.aistudio.hrhandbook.intel.GitHubReleaseUpdater
+import com.aistudio.hrhandbook.pdf.PdfRendererEngine
 import com.aistudio.hrhandbook.ui.ReaderThemeFilters
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
@@ -496,5 +497,43 @@ class HandbookReaderTests {
     val parsed = RealtimeAiStreamClient.parsePrimarySseLine(json)
     assertNotNull(parsed)
     assertEquals("Visible answer", parsed?.text)
+  }
+
+  @Test
+  fun coldStartLastPageAndLaunchPrefPersist() = runTest {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val store = ReadingStateStore(context)
+    store.setLastPage(14)
+    store.setLaunchStraightToPdf(true)
+    val restored = store.state.first()
+    assertEquals(14, restored.lastPage)
+    assertTrue(restored.launchStraightToPdf)
+    store.setLaunchStraightToPdf(false)
+    assertFalse(store.state.first().launchStraightToPdf)
+  }
+
+  @Test
+  fun releaseVersionParserIgnoresNumbersInReleaseBody() {
+    val json = """
+      {
+        "tag_name": "latest-apk",
+        "name": "HR Handbook 2026 — Latest Direct APK (Build #12)",
+        "body": "Includes AI 2.5 and 25.0k PF updates.",
+        "assets": [
+          {"name": "HR-Handbook-2026-Universal.apk", "browser_download_url": "https://example.com/app.apk", "size": 12345}
+        ]
+      }
+    """.trimIndent()
+    val info = GitHubReleaseUpdater.parseReleaseJson(json, currentVersionName = "1.0.12")
+    assertFalse(info.isNewerAvailable)
+  }
+
+  @Test
+  fun pdfRendererEngineClosesSafelyWithoutCrash() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val engine = PdfRendererEngine(context)
+    engine.clearCache()
+    engine.close()
+    assertNull(engine.getCachedPage(0))
   }
 }

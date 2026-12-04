@@ -330,6 +330,7 @@ class DailyPsuIntelWorker(
     val primaryKey = store.getPrimaryAiApiKey()
     val today = LocalDate.now()
 
+    var shouldRetry = false
     val briefing = if (primaryKey.isNotBlank()) {
       val prompt = DailyPsuIntelPrompt.buildLiveScanPrompt(today)
       val aiClient = RealtimeAiStreamClient()
@@ -346,10 +347,16 @@ class DailyPsuIntelWorker(
           )
         },
         onFailure = { err ->
-          DailyPsuIntelPrompt.buildOfflineFallbackBriefing(
-            today = today,
-            reason = "Live scan fallback (${err.message ?: "network error"})",
-          )
+          if (runAttemptCount < 3) {
+            shouldRetry = true
+            null
+          } else {
+            val cachedLive = prefs.savedBriefing?.takeIf { it.isLiveGrounded }
+            cachedLive ?: DailyPsuIntelPrompt.buildOfflineFallbackBriefing(
+              today = today,
+              reason = "Live scan fallback (${err.message ?: "network error"})",
+            )
+          }
         },
       )
     } else {
@@ -357,6 +364,10 @@ class DailyPsuIntelWorker(
         today = today,
         reason = "Offline scan (add Primary AI key in Live AI Settings for live web search)",
       )
+    }
+
+    if (shouldRetry || briefing == null) {
+      return Result.retry()
     }
 
     store.saveDailyBriefing(briefing)

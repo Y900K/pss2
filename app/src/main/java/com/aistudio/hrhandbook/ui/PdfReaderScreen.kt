@@ -85,8 +85,8 @@ fun PdfReaderScreen(
     onZoomStateChanged(isZoomed)
   }
 
-  // Reset zoom when switching scroll mode
-  LaunchedEffect(scrollMode) {
+  // Reset zoom when switching scroll mode or jumping to a page
+  LaunchedEffect(scrollMode, jumpRequestToken) {
     zoom = 1f
     pan = Offset.Zero
   }

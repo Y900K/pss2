@@ -98,6 +98,7 @@ fun AiAndSettingsScreen(
   onGutterChange: (Int) -> Unit,
   onScrollModeChange: (ScrollMode) -> Unit,
   onExamTrackChange: (ExamTrack) -> Unit,
+  onToggleLaunchToPdf: (Boolean) -> Unit,
   onToggleMorningSchedule: (Boolean) -> Unit,
   onExportBackup: suspend () -> String,
   onImportBackup: suspend (String) -> Result<String>,
@@ -476,6 +477,14 @@ fun AiAndSettingsScreen(
                 onClick = { onScrollModeChange(ScrollMode.SINGLE_PAGE) },
                 label = { Text("Single-Page", maxLines = 1, softWrap = false) },
               )
+            }
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text("Launch Straight to PDF (Skip Home)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+              Switch(checked = state.launchStraightToPdf, onCheckedChange = onToggleLaunchToPdf)
             }
           }
         }

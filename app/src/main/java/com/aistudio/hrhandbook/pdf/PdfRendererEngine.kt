@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -48,6 +49,8 @@ class PdfRendererEngine(
   private var fileDescriptor: ParcelFileDescriptor? = null
   private var pdfRenderer: PdfRenderer? = null
   private var cachedPageCount: Int = TOTAL_HANDBOOK_PAGES
+  private var isClosed: Boolean = false
+  private var activeZoomBitmap: Bitmap? = null
 
   private val maxCacheKb: Int = ((Runtime.getRuntime().maxMemory() / 1024L) / 8L)
     .toInt()
@@ -88,6 +91,7 @@ class PdfRendererEngine(
     getCachedPage(pageIndex)?.let { return@withContext it }
 
     renderMutex.withLock {
+      if (isClosed) return@withLock getCachedPage(pageIndex) ?: Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
       getCachedPage(pageIndex)?.let { return@withLock it }
       val renderer = ensureRendererLocked()
       require(pageIndex in 0 until renderer.pageCount) {
@@ -122,6 +126,7 @@ class PdfRendererEngine(
     viewportWidthPx: Int = 1080,
   ): Bitmap = withContext(pdfDispatcher) {
     renderMutex.withLock {
+      if (isClosed) return@withLock Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
       val renderer = ensureRendererLocked()
       require(pageIndex in 0 until renderer.pageCount) {
         "Invalid pageIndex=$pageIndex (pageCount=${renderer.pageCount})"
@@ -137,9 +142,14 @@ class PdfRendererEngine(
         val aspect = page.height.toFloat() / page.width.toFloat().coerceAtLeast(1f)
         val targetHeight = (targetWidth * aspect).toInt().coerceAtLeast(1)
 
+        val prevZoom = activeZoomBitmap
+        if (prevZoom != null && !prevZoom.isRecycled) {
+          prevZoom.recycle()
+        }
         val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
         Canvas(bitmap).drawColor(Color.WHITE)
         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+        activeZoomBitmap = bitmap
         bitmap
       }
     }
@@ -175,7 +185,11 @@ class PdfRendererEngine(
    * Releases the [PdfRenderer], [ParcelFileDescriptor], and cached bitmaps.
    */
   fun close() {
+    isClosed = true
+    prefetchScope.coroutineContext.cancelChildren()
     pageCache.evictAll()
+    activeZoomBitmap?.let { bmp -> if (!bmp.isRecycled) bmp.recycle() }
+    activeZoomBitmap = null
     runCatching { pdfRenderer?.close() }
     runCatching { fileDescriptor?.close() }
     pdfRenderer = null

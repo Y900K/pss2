@@ -70,7 +70,7 @@ class GitHubReleaseUpdater(
       }
 
       val isNewer = isRemoteVersionNewer(
-        remoteText = "$releaseName $apkName $body",
+        remoteText = "$releaseName $apkName",
         currentVersionName = currentVersionName,
       )
 

@@ -40,6 +40,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -66,6 +67,7 @@ import com.aistudio.hrhandbook.data.ReaderPreferencesState
 import com.aistudio.hrhandbook.intel.DailyPsuIntelPrompt
 import com.aistudio.hrhandbook.intel.GitHubReleaseUpdater
 import com.aistudio.hrhandbook.intel.ReleaseUpdateInfo
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -180,7 +182,12 @@ fun FlashcardsAndQuizScreen(
           onClick = { tab = 2 },
           label = { Text("CONCOR Key (49.25)", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
         )
-        if (tab != 2) {
+        FilterChip(
+          selected = tab == 3,
+          onClick = { tab = 3 },
+          label = { Text("Timed CBT", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+        )
+        if (tab != 2 && tab != 3) {
           FilterChip(
             selected = filterSectionOnly,
             onClick = {
@@ -410,7 +417,7 @@ fun FlashcardsAndQuizScreen(
           }
         }
         }
-      } else {
+      } else if (tab == 2) {
         ConcorPastPaperReviewContent(
           textScale = textScale,
           selectedExamTrack = selectedExamTrack,
@@ -418,6 +425,263 @@ fun FlashcardsAndQuizScreen(
           onRecordMockAttempt = onRecordMockAttempt,
           modifier = Modifier.weight(1f),
         )
+      } else {
+        TimedCbtSimulatorContent(
+          textScale = textScale,
+          selectedExamTrack = selectedExamTrack,
+          seenQuestionIds = seenQuestionIds,
+          palette = palette,
+          onRecordMockAttempt = onRecordMockAttempt,
+          onMarkQuestionsSeen = onMarkQuestionsSeen,
+          modifier = Modifier.weight(1f),
+        )
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TimedCbtSimulatorContent(
+  textScale: Float,
+  selectedExamTrack: ExamTrack,
+  seenQuestionIds: Set<String>,
+  palette: ReaderThemePalette,
+  onRecordMockAttempt: (label: String, examCode: String, score: Float, maxScore: Float, accuracyPct: Int, negativeLoss: Float, correct: Int, total: Int) -> Unit,
+  onMarkQuestionsSeen: (Set<String>) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  var durationMinutes by remember { mutableIntStateOf(10) }
+  var cbtStarted by remember { mutableStateOf(false) }
+  var cbtSubmitted by remember { mutableStateOf(false) }
+  var secondsLeft by remember { mutableIntStateOf(10 * 60) }
+  var currentIdx by remember { mutableIntStateOf(0) }
+  val answers = remember { mutableStateMapOf<String, Int>() }
+  val markedForReview = remember { mutableStateMapOf<String, Boolean>() }
+  val questions = remember(cbtStarted, seenQuestionIds) {
+    val unseen = HandbookQuizAndFlashcards.mcqs.filter { it.id !in seenQuestionIds }
+    (unseen.ifEmpty { HandbookQuizAndFlashcards.mcqs }).shuffled().take(15)
+  }
+
+  LaunchedEffect(cbtStarted, cbtSubmitted) {
+    while (cbtStarted && !cbtSubmitted && secondsLeft > 0) {
+      delay(1000L)
+      secondsLeft--
+      if (secondsLeft == 0) {
+        cbtSubmitted = true
+      }
+    }
+  }
+
+  fun submitCbt() {
+    if (cbtSubmitted) return
+    cbtSubmitted = true
+    val mode = if (selectedExamTrack == ExamTrack.NTPC_CIL_AAI) NegativeMarkingMode.ZERO_NEGATIVE else NegativeMarkingMode.PSU_QUARTER
+    val summary = HandbookQuizAndFlashcards.scoreQuiz(questions, answers, mode)
+    if (summary.attempted > 0) {
+      onMarkQuestionsSeen(answers.keys.toSet())
+      val negLoss = if (mode == NegativeMarkingMode.PSU_QUARTER) summary.wrong * 0.25f else 0f
+      onRecordMockAttempt(
+        "Timed CBT (${durationMinutes}m)",
+        selectedExamTrack.name,
+        summary.netScore.toFloat(),
+        summary.maxScore.toFloat(),
+        summary.accuracyPercent,
+        negLoss,
+        summary.correct,
+        summary.attempted,
+      )
+    }
+  }
+
+  LazyColumn(
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+    modifier = modifier.fillMaxWidth().padding(bottom = 16.dp),
+  ) {
+    if (!cbtStarted) {
+      item {
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = palette.accentContainer,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+              text = "Timed CBT Exam Simulator (${selectedExamTrack.shortLabel})",
+              fontSize = (14.5f * textScale).sp,
+              fontWeight = FontWeight.Bold,
+              color = palette.onAccentContainer,
+            )
+            Text(
+              text = "${questions.size} unseen questions · Mark-for-Review palette · Auto-saves to Analytics.",
+              fontSize = (12f * textScale).sp,
+              color = palette.onAccentContainer,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              listOf(10, 20, 45).forEach { mins ->
+                FilterChip(
+                  selected = durationMinutes == mins,
+                  onClick = { durationMinutes = mins },
+                  label = { Text("${mins}m Clock", maxLines = 1, softWrap = false) },
+                )
+              }
+            }
+            Button(
+              onClick = {
+                answers.clear()
+                markedForReview.clear()
+                currentIdx = 0
+                cbtSubmitted = false
+                secondsLeft = durationMinutes * 60
+                cbtStarted = true
+              },
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text("Start ${durationMinutes}-Min CBT", maxLines = 1, softWrap = false)
+            }
+          }
+        }
+      }
+    } else {
+      item {
+        val mm = secondsLeft / 60
+        val ss = secondsLeft % 60
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = palette.surfaceVariant,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(12.dp),
+          ) {
+            Text(
+              text = "Time Left: %02d:%02d".format(mm, ss),
+              fontSize = (14f * textScale).sp,
+              fontWeight = FontWeight.Bold,
+              color = palette.accent,
+            )
+            Text(
+              text = "Answered ${answers.size}/${questions.size} · Review ${markedForReview.count { it.value }}",
+              fontSize = (11.5f * textScale).sp,
+              color = palette.onSurfaceMuted,
+            )
+          }
+        }
+      }
+      item {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          questions.forEachIndexed { idx, q ->
+            val answered = answers.containsKey(q.id)
+            val review = markedForReview[q.id] == true
+            val label = buildString {
+              append("${idx + 1}")
+              if (review) append("*")
+              else if (answered) append("✓")
+            }
+            FilterChip(
+              selected = idx == currentIdx,
+              onClick = { currentIdx = idx },
+              label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+            )
+          }
+        }
+      }
+      val q = questions[currentIdx.coerceIn(0, questions.lastIndex)]
+      val chosen = answers[q.id]
+      item {
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = palette.surfaceVariant.copy(alpha = 0.55f),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+              text = "Q.${currentIdx + 1}/${questions.size}: ${q.question}",
+              fontSize = (13.5f * textScale).sp,
+              fontWeight = FontWeight.SemiBold,
+            )
+            q.options.forEachIndexed { optIdx, optText ->
+              val isSelected = chosen == optIdx
+              val isCorrect = cbtSubmitted && optIdx == q.correctIndex
+              Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = when {
+                  isCorrect -> palette.accentContainer
+                  isSelected -> palette.accent.copy(alpha = 0.22f)
+                  else -> palette.surface
+                },
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clickable(enabled = !cbtSubmitted) { answers[q.id] = optIdx },
+              ) {
+                Text(optText, fontSize = (12f * textScale).sp, modifier = Modifier.padding(10.dp))
+              }
+            }
+            if (cbtSubmitted) {
+              Text("p.${q.pageNumber}: ${q.explanation}", fontSize = (11.5f * textScale).sp, color = palette.accent)
+            }
+          }
+        }
+      }
+      item {
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        ) {
+          OutlinedButton(
+            enabled = currentIdx > 0,
+            onClick = { currentIdx-- },
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+          ) {
+            Text("Prev", maxLines = 1, softWrap = false)
+          }
+          OutlinedButton(
+            enabled = !cbtSubmitted,
+            onClick = { markedForReview[q.id] = !(markedForReview[q.id] ?: false) },
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+          ) {
+            Text(if (markedForReview[q.id] == true) "Unmark" else "Review*", maxLines = 1, softWrap = false)
+          }
+          Button(
+            onClick = {
+              if (currentIdx < questions.lastIndex) currentIdx++ else submitCbt()
+            },
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+          ) {
+            Text(if (currentIdx < questions.lastIndex) "Next" else "Submit", maxLines = 1, softWrap = false)
+          }
+        }
+      }
+      if (!cbtSubmitted) {
+        item {
+          OutlinedButton(onClick = { submitCbt() }, modifier = Modifier.fillMaxWidth()) {
+            Text("Finish & Grade CBT Now", maxLines = 1, softWrap = false)
+          }
+        }
+      } else {
+        item {
+          val mode = if (selectedExamTrack == ExamTrack.NTPC_CIL_AAI) NegativeMarkingMode.ZERO_NEGATIVE else NegativeMarkingMode.PSU_QUARTER
+          val summary = HandbookQuizAndFlashcards.scoreQuiz(questions, answers, mode)
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = palette.accentContainer,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text(
+              text = "CBT Saved: ${summary.netScore}/${summary.maxScore} · ${summary.correct}/${summary.attempted} correct (${summary.accuracyPercent}%)",
+              fontSize = (13f * textScale).sp,
+              fontWeight = FontWeight.Bold,
+              color = palette.onAccentContainer,
+              modifier = Modifier.padding(12.dp),
+            )
+          }
+          Spacer(Modifier.height(6.dp))
+          Button(onClick = { cbtStarted = false }, modifier = Modifier.fillMaxWidth()) {
+            Text("New Timed CBT", maxLines = 1, softWrap = false)
+          }
+        }
       }
     }
   }

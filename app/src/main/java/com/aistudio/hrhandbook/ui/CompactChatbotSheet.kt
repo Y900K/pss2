@@ -241,7 +241,10 @@ fun CompactChatbotSheet(
   }
 
   ModalBottomSheet(
-    onDismissRequest = onDismiss,
+    onDismissRequest = {
+      persistCurrentSession()
+      onDismiss()
+    },
     sheetState = sheetState,
     containerColor = palette.surface,
     contentColor = palette.onSurface,
@@ -316,7 +319,10 @@ fun CompactChatbotSheet(
               },
             )
           }
-          IconButton(onClick = onDismiss) {
+          IconButton(onClick = {
+            persistCurrentSession()
+            onDismiss()
+          }) {
             Icon(Icons.Default.Close, contentDescription = "Close")
           }
         },
