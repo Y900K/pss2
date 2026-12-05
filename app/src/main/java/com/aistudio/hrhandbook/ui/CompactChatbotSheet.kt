@@ -512,10 +512,12 @@ fun CompactChatbotSheet(
                   q.options.forEachIndexed { optIdx, optText ->
                     val isSelected = chosen == optIdx
                     val isCorrect = aiQuizSubmitted && optIdx == q.correctIndex
+                    val isWrong = aiQuizSubmitted && isSelected && !isCorrect
                     Surface(
                       shape = RoundedCornerShape(8.dp),
                       color = when {
-                        isCorrect -> palette.accentContainer
+                        isCorrect -> palette.correctContainer
+                        isWrong -> palette.wrongContainer
                         isSelected -> palette.accent.copy(alpha = 0.22f)
                         else -> palette.surface
                       },
@@ -523,11 +525,25 @@ fun CompactChatbotSheet(
                         .fillMaxWidth()
                         .clickable(enabled = !aiQuizSubmitted) { aiQuizAnswers[q.id] = optIdx },
                     ) {
-                      Text(optText, fontSize = 11.5.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                      val suffix = when {
+                        isCorrect -> "  ✓ Correct"
+                        isWrong -> "  ✗ Your Choice"
+                        else -> ""
+                      }
+                      Text(
+                        text = "$optText$suffix",
+                        fontSize = 11.5.sp,
+                        color = when {
+                          isCorrect -> palette.onCorrectContainer
+                          isWrong -> palette.onWrongContainer
+                          else -> palette.onSurface
+                        },
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                      )
                     }
                   }
                   if (aiQuizSubmitted) {
-                    Text(q.explanation, fontSize = 11.sp, color = palette.accent)
+                    FormattedAiText(text = q.explanation, fontSize = 11.sp, lineHeight = 15.sp, color = palette.accent)
                   }
                 }
                 val attempted = aiQuizAnswers.size
@@ -595,7 +611,7 @@ fun CompactChatbotSheet(
                   )
                   Spacer(Modifier.height(3.dp))
                 }
-                Text(
+                FormattedAiText(
                   text = msg.text,
                   fontSize = 13.sp,
                   lineHeight = 18.sp,

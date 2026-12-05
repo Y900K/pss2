@@ -356,10 +356,12 @@ fun FlashcardsAndQuizScreen(
                 q.options.forEachIndexed { optIdx, optText ->
                   val isSelected = chosen == optIdx
                   val isCorrect = quizSubmitted && optIdx == q.correctIndex
+                  val isWrong = quizSubmitted && isSelected && !isCorrect
                   Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = when {
-                      isCorrect -> palette.accentContainer
+                      isCorrect -> palette.correctContainer
+                      isWrong -> palette.wrongContainer
                       isSelected -> palette.accent.copy(alpha = 0.2f)
                       else -> palette.surface
                     },
@@ -368,19 +370,29 @@ fun FlashcardsAndQuizScreen(
                       .padding(vertical = 2.dp)
                       .clickable(enabled = !quizSubmitted) { selectedAnswers[q.id] = optIdx },
                   ) {
+                    val suffix = when {
+                      isCorrect -> "  ✓ Correct"
+                      isWrong -> "  ✗ Your Choice"
+                      else -> ""
+                    }
                     Text(
-                      text = optText,
+                      text = "$optText$suffix",
                       fontSize = (12f * textScale).sp,
-                      color = palette.onSurface,
+                      color = when {
+                        isCorrect -> palette.onCorrectContainer
+                        isWrong -> palette.onWrongContainer
+                        else -> palette.onSurface
+                      },
                       modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                     )
                   }
                 }
                 if (quizSubmitted) {
                   Spacer(Modifier.height(4.dp))
-                  Text(
+                  FormattedAiText(
                     text = "p.${q.pageNumber}: ${q.explanation}",
                     fontSize = (11f * textScale).sp,
+                    lineHeight = (15f * textScale).sp,
                     color = palette.accent,
                   )
                 }
@@ -620,10 +632,12 @@ private fun AiPracticeStudioContent(
           q.options.forEachIndexed { optIdx, optText ->
             val isSelected = chosen == optIdx
             val isCorrect = submitted && optIdx == q.correctIndex
+            val isWrong = submitted && isSelected && !isCorrect
             Surface(
               shape = RoundedCornerShape(8.dp),
               color = when {
-                isCorrect -> palette.accentContainer
+                isCorrect -> palette.correctContainer
+                isWrong -> palette.wrongContainer
                 isSelected -> palette.accent.copy(alpha = 0.22f)
                 else -> palette.surface
               },
@@ -631,11 +645,30 @@ private fun AiPracticeStudioContent(
                 .fillMaxWidth()
                 .clickable(enabled = !submitted) { answers[q.id] = optIdx },
             ) {
-              Text(optText, fontSize = (12f * textScale).sp, modifier = Modifier.padding(10.dp))
+              val suffix = when {
+                isCorrect -> "  ✓ Correct"
+                isWrong -> "  ✗ Your Choice"
+                else -> ""
+              }
+              Text(
+                text = "$optText$suffix",
+                fontSize = (12f * textScale).sp,
+                color = when {
+                  isCorrect -> palette.onCorrectContainer
+                  isWrong -> palette.onWrongContainer
+                  else -> palette.onSurface
+                },
+                modifier = Modifier.padding(10.dp),
+              )
             }
           }
           if (submitted) {
-            Text(q.explanation, fontSize = (11.5f * textScale).sp, color = palette.accent)
+            FormattedAiText(
+              text = q.explanation,
+              fontSize = (11.5f * textScale).sp,
+              lineHeight = (16f * textScale).sp,
+              color = palette.accent,
+            )
           }
         }
       }
@@ -855,10 +888,12 @@ private fun TimedCbtSimulatorContent(
             q.options.forEachIndexed { optIdx, optText ->
               val isSelected = chosen == optIdx
               val isCorrect = cbtSubmitted && optIdx == q.correctIndex
+              val isWrong = cbtSubmitted && isSelected && !isCorrect
               Surface(
                 shape = RoundedCornerShape(8.dp),
                 color = when {
-                  isCorrect -> palette.accentContainer
+                  isCorrect -> palette.correctContainer
+                  isWrong -> palette.wrongContainer
                   isSelected -> palette.accent.copy(alpha = 0.22f)
                   else -> palette.surface
                 },
@@ -866,11 +901,30 @@ private fun TimedCbtSimulatorContent(
                   .fillMaxWidth()
                   .clickable(enabled = !cbtSubmitted) { answers[q.id] = optIdx },
               ) {
-                Text(optText, fontSize = (12f * textScale).sp, modifier = Modifier.padding(10.dp))
+                val suffix = when {
+                  isCorrect -> "  ✓ Correct"
+                  isWrong -> "  ✗ Your Choice"
+                  else -> ""
+                }
+                Text(
+                  text = "$optText$suffix",
+                  fontSize = (12f * textScale).sp,
+                  color = when {
+                    isCorrect -> palette.onCorrectContainer
+                    isWrong -> palette.onWrongContainer
+                    else -> palette.onSurface
+                  },
+                  modifier = Modifier.padding(10.dp),
+                )
               }
             }
             if (cbtSubmitted) {
-              Text("p.${q.pageNumber}: ${q.explanation}", fontSize = (11.5f * textScale).sp, color = palette.accent)
+              FormattedAiText(
+                text = "p.${q.pageNumber}: ${q.explanation}",
+                fontSize = (11.5f * textScale).sp,
+                lineHeight = (16f * textScale).sp,
+                color = palette.accent,
+              )
             }
           }
         }
@@ -1108,29 +1162,23 @@ private fun ConcorPastPaperReviewContent(
             color = palette.onSurface,
           )
           item.options.forEachIndexed { optIdx, optText ->
-            val bgColor = if (!reattemptMode) {
-              when {
-                optIdx == item.correctIndex -> palette.accentContainer
-                optIdx == item.userChosenIndex -> Color(0xFFD93025).copy(alpha = 0.16f)
-                else -> palette.surface
-              }
-            } else {
-              when {
-                recoverySubmitted && optIdx == item.correctIndex -> palette.accentContainer
-                recoverySubmitted && reattemptChosen == optIdx && optIdx != item.correctIndex ->
-                  Color(0xFFD93025).copy(alpha = 0.16f)
-                reattemptChosen == optIdx -> palette.accent.copy(alpha = 0.2f)
-                else -> palette.surface
-              }
+            val isCorrect = if (!reattemptMode) optIdx == item.correctIndex else (recoverySubmitted && optIdx == item.correctIndex)
+            val isWrong = if (!reattemptMode) optIdx == item.userChosenIndex else (recoverySubmitted && reattemptChosen == optIdx && optIdx != item.correctIndex)
+            val bgColor = when {
+              isCorrect -> palette.correctContainer
+              isWrong -> palette.wrongContainer
+              reattemptMode && reattemptChosen == optIdx -> palette.accent.copy(alpha = 0.2f)
+              else -> palette.surface
             }
-            val suffix = if (!reattemptMode) {
-              when {
-                optIdx == item.correctIndex -> "  ✓ Correct"
-                optIdx == item.userChosenIndex -> "  ✗ Your Choice"
-                else -> ""
-              }
-            } else {
-              ""
+            val fgColor = when {
+              isCorrect -> palette.onCorrectContainer
+              isWrong -> palette.onWrongContainer
+              else -> palette.onSurface
+            }
+            val suffix = when {
+              isCorrect -> "  ✓ Correct"
+              isWrong -> "  ✗ Your Choice"
+              else -> ""
             }
             Surface(
               shape = RoundedCornerShape(8.dp),
@@ -1144,22 +1192,24 @@ private fun ConcorPastPaperReviewContent(
               Text(
                 text = "${optIdx + 1}. $optText$suffix",
                 fontSize = (12f * textScale).sp,
-                color = palette.onSurface,
+                color = fgColor,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
               )
             }
           }
           if (!reattemptMode || recoverySubmitted) {
-            Text(
+            FormattedAiText(
               text = item.explanation,
               fontSize = (11.5f * textScale).sp,
+              lineHeight = (16f * textScale).sp,
               color = palette.accent,
             )
             val aiExp = aiExplanations[item.qNumber]
             if (aiExp != null) {
-              Text(
+              FormattedAiText(
                 text = "AI Coach: $aiExp",
                 fontSize = (11.5f * textScale).sp,
+                lineHeight = (16f * textScale).sp,
                 color = palette.onSurface,
               )
             } else {

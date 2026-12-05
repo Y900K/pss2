@@ -408,6 +408,7 @@ class RealtimeAiStreamClient(
         Correct Answer: $correctOption
         User's Choice: ${chosenOption ?: "Skipped"}
         Give: (1) Why the correct answer holds under current Nov 2026 Indian law/HR theory, (2) Common CBT trap to avoid.
+        Formatting: Use plain text and Unicode symbols (², ×, ÷, ₹, (a/b)) ONLY. Do NOT use LaTeX ($...$, \frac) or nested markdown asterisks.
       """.trimIndent()
       when {
         primaryApiKey.isNotBlank() -> {
@@ -904,6 +905,7 @@ class RealtimeAiStreamClient(
       Rules:
       1. Ground your answer in the active page context and verify any post-November 2026 changes with live web search when available.
       2. Reflect current post-Nov-2026 Indian law: 4 Labour Codes in force since 21 Nov 2025; PF/EPS/EDLI ceiling ₹25,000 (from 17 Sep 2026); ESIC ceiling ₹21,000; Income-tax Act 2025 (Form 130, Form 138, Section 392); DPDP Rules Nov 2025 (core duties 13 May 2027).
+      3. Formatting: Use clean plain text and Unicode math (², ×, ÷, ₹, (a/b)). NEVER output LaTeX ($...$, \frac) or nested bullet asterisks (* **).
       $depthRule
     """.trimIndent()
   }

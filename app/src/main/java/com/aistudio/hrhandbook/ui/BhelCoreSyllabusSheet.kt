@@ -68,6 +68,7 @@ import com.aistudio.hrhandbook.data.GeneralSectionTrack
 import com.aistudio.hrhandbook.data.HandbookQuizAndFlashcards
 import com.aistudio.hrhandbook.data.HandbookTocAndSearchIndex
 import com.aistudio.hrhandbook.data.NegativeMarkingMode
+import com.aistudio.hrhandbook.data.NonHrStudyCatalog
 import com.aistudio.hrhandbook.data.SyllabusComparisonTable
 import com.aistudio.hrhandbook.data.Visual3DLayer
 import com.aistudio.hrhandbook.data.Visual3DStyle
@@ -123,7 +124,7 @@ fun BhelCoreSyllabusScreen(
               horizontalArrangement = Arrangement.spacedBy(6.dp),
               verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-              CompactBadge("Core HR Topics Iâ€“IX", palette)
+              CompactBadge("Core HR Topics I–IX", palette)
               CompactBadge("General 120Q", palette)
               CompactBadge("3D Visuals", palette)
             }
@@ -152,7 +153,7 @@ fun BhelCoreSyllabusScreen(
           FilterChip(
             selected = activeTab == 0,
             onClick = { activeTab = 0 },
-            label = { Text("Core HR Iâ€“IX", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+            label = { Text("Core HR I–IX", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
           )
         }
         item {
@@ -326,7 +327,7 @@ private fun CoreModuleContent(
           }
           Text("High-Yield Facts", fontSize = (13f * textScale).sp, fontWeight = FontWeight.Bold, color = palette.onSurface)
           module.keyFacts.forEach { fact ->
-            Text("â€¢ $fact", fontSize = (12f * textScale).sp, lineHeight = (17f * textScale).sp, color = palette.onSurface)
+            Text("• $fact", fontSize = (12f * textScale).sp, lineHeight = (17f * textScale).sp, color = palette.onSurface)
           }
         }
       }
@@ -363,10 +364,12 @@ private fun CoreModuleContent(
               q.options.forEachIndexed { optIdx, optText ->
                 val isSelected = chosen == optIdx
                 val isCorrect = submitted && optIdx == q.correctIndex
+                val isWrong = submitted && isSelected && !isCorrect
                 Surface(
                   shape = RoundedCornerShape(8.dp),
                   color = when {
-                    isCorrect -> palette.accentContainer
+                    isCorrect -> palette.correctContainer
+                    isWrong -> palette.wrongContainer
                     isSelected -> accentColor.copy(alpha = 0.22f)
                     else -> palette.surface
                   },
@@ -374,10 +377,19 @@ private fun CoreModuleContent(
                     .fillMaxWidth()
                     .clickable(enabled = !submitted) { selectedAnswers[q.id] = optIdx },
                 ) {
+                  val suffix = when {
+                    isCorrect -> "  ✓ Correct"
+                    isWrong -> "  ✗ Your Choice"
+                    else -> ""
+                  }
                   Text(
-                    text = optText,
-                    fontSize = 12.sp,
-                    color = palette.onSurface,
+                    text = "$optText$suffix",
+                    fontSize = (12f * textScale).sp,
+                    color = when {
+                      isCorrect -> palette.onCorrectContainer
+                      isWrong -> palette.onWrongContainer
+                      else -> palette.onSurface
+                    },
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                   )
                 }
@@ -745,7 +757,10 @@ private data class Study3DCardItem(
   val id: String,
   val category: String,
   val title: String,
-  val highlights: String,
+  val foundation: String,
+  val methodOrDetails: String,
+  val workedExample: String?,
+  val examTrap: String?,
   val pdfPage: Int?,
 )
 
@@ -762,44 +777,30 @@ private fun Expanded3DReadingMaterialContent(
 ) {
   val scope = rememberCoroutineScope()
   val aiNotes = remember { mutableStateMapOf<String, String>() }
+  val expandedIds = remember { mutableStateMapOf<String, Boolean>() }
   var loadingId by remember { mutableStateOf<String?>(null) }
 
   val cards = remember {
-    listOf(
+    NonHrStudyCatalog.chapters.map { ch ->
       Study3DCardItem(
-        id = "apt_math",
-        category = "Quant / Math",
-        title = "Speed Math, DI & Profit-Loss Formulas",
-        highlights = "Successive % = a+b+(ab/100); CI-SI 2yr = P(r/100)^2; Work = 1/T; Ratio scaling & Pie/Bar DI estimation.",
+        id = ch.id,
+        category = "${ch.subject} · ${ch.examWeight}",
+        title = ch.title,
+        foundation = ch.conceptFoundation,
+        methodOrDetails = ch.solvingMethod,
+        workedExample = ch.workedExample,
+        examTrap = ch.examTrap,
         pdfPage = null,
-      ),
-      Study3DCardItem(
-        id = "apt_reas",
-        category = "Reasoning",
-        title = "Syllogism, Venn, Analogies & Seating",
-        highlights = "All A are B != All B are A; 'Some not' never follows from positive premises; Circular/linear left-right anchor.",
-        pdfPage = null,
-      ),
-      Study3DCardItem(
-        id = "apt_gk",
-        category = "GK / GS",
-        title = "2025â€“26 National Affairs, PSU & Polity",
-        highlights = "Maharatna PSUs (BHEL, Coal India, NTPC, ONGC, IOCL, GAIL, SAIL); Labour in Concurrent List; Union Budget & S.O. 5109(E).",
-        pdfPage = null,
-      ),
-      Study3DCardItem(
-        id = "apt_eng",
-        category = "English",
-        title = "Inference, Subject-Verb & Error Traps",
-        highlights = "Neither/Nor agrees with nearest subject; 'Scarcely/Hardly...when'; strict passage inference (no outside assumptions).",
-        pdfPage = null,
-      ),
-    ) + HandbookTocAndSearchIndex.sections.map { sec ->
+      )
+    } + HandbookTocAndSearchIndex.sections.map { sec ->
       Study3DCardItem(
         id = "sec_${sec.sectionNumber}",
         category = sec.part.code,
         title = "${sec.code}: ${sec.title}",
-        highlights = "${sec.subtitle} (pp.${sec.startPage}â€“${sec.endPage})",
+        foundation = "${sec.subtitle} (pp.${sec.startPage}–${sec.endPage})",
+        methodOrDetails = HandbookTocAndSearchIndex.getPageContextForAi(sec.startPageIndex),
+        workedExample = null,
+        examTrap = null,
         pdfPage = sec.startPage,
       )
     }
@@ -811,21 +812,30 @@ private fun Expanded3DReadingMaterialContent(
   ) {
     items(cards.size) { idx ->
       val card = cards[idx]
+      val isExpanded = expandedIds[card.id] ?: (idx < 2)
       Surface(
         shape = RoundedCornerShape(15.dp),
         color = palette.surfaceVariant.copy(alpha = 0.62f),
         tonalElevation = 2.dp,
         modifier = Modifier
           .fillMaxWidth()
+          .clickable { expandedIds[card.id] = !isExpanded }
           .graphicsLayer {
             rotationX = 3f
             cameraDistance = 12f * density
           },
       ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            CompactBadge(card.category, palette)
-            card.pdfPage?.let { CompactBadge("p.$it", palette) }
+          Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+              CompactBadge(card.category, palette)
+              card.pdfPage?.let { CompactBadge("p.$it", palette) }
+            }
+            CompactBadge(if (isExpanded) "Hide" else "Read", palette)
           }
           Text(
             text = card.title,
@@ -834,11 +844,42 @@ private fun Expanded3DReadingMaterialContent(
             color = palette.onSurface,
           )
           Text(
-            text = card.highlights,
+            text = card.foundation,
             fontSize = (12f * textScale).sp,
             lineHeight = (17f * textScale).sp,
-            color = palette.onSurfaceMuted,
+            color = palette.onSurface,
           )
+          if (isExpanded) {
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = palette.surface,
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                  text = card.methodOrDetails,
+                  fontSize = (11.8f * textScale).sp,
+                  lineHeight = (17f * textScale).sp,
+                  color = palette.onSurface,
+                )
+                card.workedExample?.let { ex ->
+                  Text(
+                    text = ex,
+                    fontSize = (11.8f * textScale).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.accent,
+                  )
+                }
+                card.examTrap?.let { trap ->
+                  Text(
+                    text = trap,
+                    fontSize = (11.5f * textScale).sp,
+                    color = palette.onWrongContainer,
+                  )
+                }
+              }
+            }
+          }
           val aiSummary = aiNotes[card.id]
           if (aiSummary != null) {
             Surface(
@@ -846,9 +887,10 @@ private fun Expanded3DReadingMaterialContent(
               color = palette.accentContainer.copy(alpha = 0.55f),
               modifier = Modifier.fillMaxWidth(),
             ) {
-              Text(
+              FormattedAiText(
                 text = aiSummary,
-                fontSize = (11.5f * textScale).sp,
+                fontSize = (11.8f * textScale).sp,
+                lineHeight = (17f * textScale).sp,
                 color = palette.onSurface,
                 modifier = Modifier.padding(10.dp),
               )
@@ -867,7 +909,7 @@ private fun Expanded3DReadingMaterialContent(
                   loadingId = card.id
                   aiNotes[card.id] = aiClient.explainMcqWithAi(
                     question = "Give high-yield BHEL ET (HR) & CWC/CONCOR revision notes + 2 exam traps for: ${card.title}",
-                    correctOption = card.highlights,
+                    correctOption = card.foundation,
                     chosenOption = null,
                     examTrackLabel = "BHEL ET (HR) & PSU CBT",
                     primaryApiKey = primaryApiKey,
@@ -878,7 +920,7 @@ private fun Expanded3DReadingMaterialContent(
               },
             ) {
               Text(
-                text = if (loadingId == card.id) "Researchingâ€¦" else "AI Deep Dive",
+                text = if (loadingId == card.id) "Researching…" else "AI Deep Dive",
                 fontSize = 11.sp,
                 maxLines = 1,
                 softWrap = false,

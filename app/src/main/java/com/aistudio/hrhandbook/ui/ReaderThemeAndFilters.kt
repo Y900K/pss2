@@ -32,6 +32,10 @@ data class ReaderThemePalette(
   val onAccentContainer: Color,
   val divider: Color,
   val pillBackground: Color,
+  val correctContainer: Color,
+  val onCorrectContainer: Color,
+  val wrongContainer: Color,
+  val onWrongContainer: Color,
 )
 
 object ReaderThemeFilters {
@@ -52,6 +56,10 @@ object ReaderThemeFilters {
         onAccentContainer = Color(0xFF0B2B6B),
         divider = Color(0xFFDCE2EC),
         pillBackground = Color(0xEBFFFFFF),
+        correctContainer = Color(0xFFD1FAE5),
+        onCorrectContainer = Color(0xFF065F46),
+        wrongContainer = Color(0xFFFEE2E2),
+        onWrongContainer = Color(0xFF991B1B),
       )
 
       ReaderThemeMode.WARM_SEPIA -> ReaderThemePalette(
@@ -68,6 +76,10 @@ object ReaderThemeFilters {
         onAccentContainer = Color(0xFF542504),
         divider = Color(0xFFDDCBA8),
         pillBackground = Color(0xEBF8F0DD),
+        correctContainer = Color(0xFFD3F4DF),
+        onCorrectContainer = Color(0xFF14532D),
+        wrongContainer = Color(0xFFFADAD8),
+        onWrongContainer = Color(0xFF881B1B),
       )
 
       ReaderThemeMode.SLATE_DARK -> ReaderThemePalette(
@@ -84,6 +96,10 @@ object ReaderThemeFilters {
         onAccentContainer = Color(0xFFDCEBFF),
         divider = Color(0xFF2D3748),
         pillBackground = Color(0xEB1A202C),
+        correctContainer = Color(0xFF14532D),
+        onCorrectContainer = Color(0xFFBBF7D0),
+        wrongContainer = Color(0xFF7F1D1D),
+        onWrongContainer = Color(0xFFFECACA),
       )
 
       ReaderThemeMode.AMOLED_BLACK -> ReaderThemePalette(
@@ -100,6 +116,10 @@ object ReaderThemeFilters {
         onAccentContainer = Color(0xFFD4F1FF),
         divider = Color(0xFF1E242E),
         pillBackground = Color(0xEB080A0D),
+        correctContainer = Color(0xFF14532D),
+        onCorrectContainer = Color(0xFFBBF7D0),
+        wrongContainer = Color(0xFF7F1D1D),
+        onWrongContainer = Color(0xFFFECACA),
       )
     }
   }

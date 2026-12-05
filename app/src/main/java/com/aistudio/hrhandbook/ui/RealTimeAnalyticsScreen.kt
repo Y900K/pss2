@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aistudio.hrhandbook.ai.QuizTopic
 import com.aistudio.hrhandbook.ai.RealtimeAiStreamClient
 import com.aistudio.hrhandbook.ai.WeakAreaVideoSuggestion
 import com.aistudio.hrhandbook.data.ExamTrack
@@ -275,6 +276,15 @@ fun RealTimeAnalyticsScreen(
               }
             }
           }
+        }
+
+        // 2b. Subject Mastery Breakdown (HR + Non-HR Cross-Working)
+        item {
+          SubjectMasteryBreakdownCard(
+            mockHistory = state.mockHistory,
+            seenQuestionIds = state.seenQuestionIds,
+            palette = palette,
+          )
         }
 
         // 3. Multi-Exam Blueprint Comparison Graph (All Exams)
@@ -572,6 +582,47 @@ private fun ScoreForecastAndCoachingCard(
             }
           }
         }
+      }
+    }
+  }
+}
+
+@Composable
+private fun SubjectMasteryBreakdownCard(
+  mockHistory: List<MockHistoryPoint>,
+  seenQuestionIds: Set<String>,
+  palette: ReaderThemePalette,
+) {
+  val buckets = remember(mockHistory, seenQuestionIds) {
+    listOf(
+      "Core HR & Law" to listOf("HR", "Labour", "Tax", "Core", "CONCOR", "BHEL", "CWC"),
+      "Quant / Math" to listOf("Math", "Quant"),
+      "Reasoning" to listOf("Reasoning"),
+      "GK / GS & PSU" to listOf("GK", "GS"),
+      "English" to listOf("English"),
+    ).map { (title, keys) ->
+      val runs = mockHistory.filter { m -> keys.any { k -> m.label.contains(k, ignoreCase = true) } }
+      val avg = if (runs.isEmpty()) 0 else runs.map { it.accuracyPct }.average().toInt()
+      val seen = seenQuestionIds.count { id -> keys.any { k -> id.contains(k, ignoreCase = true) } }
+      Triple(title, avg, "${runs.size} runs · $seen Qs")
+    }
+  }
+
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = palette.surface,
+    tonalElevation = 1.dp,
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(14.dp)) {
+      Text("Subject Mastery (HR + Non-HR Cross-Track)", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+      buckets.forEach { (subject, avgPct, meta) ->
+        PartProgressBarRow(
+          label = "$subject ($avgPct%)",
+          fraction = (avgPct / 100f).coerceIn(0f, 1f),
+          countLabel = meta,
+          palette = palette,
+        )
       }
     }
   }

@@ -15,6 +15,7 @@ import com.aistudio.hrhandbook.data.EncryptedKeyStore
 import com.aistudio.hrhandbook.data.HandbookQuizAndFlashcards
 import com.aistudio.hrhandbook.data.HandbookTocAndSearchIndex
 import com.aistudio.hrhandbook.data.NegativeMarkingMode
+import com.aistudio.hrhandbook.data.NonHrStudyCatalog
 import com.aistudio.hrhandbook.data.ReaderThemeMode
 import com.aistudio.hrhandbook.data.ReadingStateStore
 import com.aistudio.hrhandbook.data.ScrollMode
@@ -22,6 +23,7 @@ import com.aistudio.hrhandbook.intel.DailyPsuIntelPrompt
 import com.aistudio.hrhandbook.intel.GitHubReleaseUpdater
 import com.aistudio.hrhandbook.pdf.PdfRendererEngine
 import com.aistudio.hrhandbook.ui.ReaderThemeFilters
+import com.aistudio.hrhandbook.ui.formatAiCleanText
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
@@ -556,5 +558,29 @@ class HandbookReaderTests {
     val bad = store.importProgressBackupJson("nvapi-12345-not-json")
     assertTrue(bad.isFailure)
     assertTrue(bad.exceptionOrNull()?.message?.contains("Backup JSON") == true)
+  }
+
+  @Test
+  fun formatAiCleanTextStripsMarkdownAndLatex() {
+    val raw = "* * **Approximation Trap:** Use \$a+b+\\frac{ab}{100}\$ and **2-year** formula \$P(\\frac{r}{100})^2\$."
+    val clean = formatAiCleanText(raw).text
+    assertFalse("Should strip raw asterisks: $clean", clean.contains("*"))
+    assertFalse("Should strip raw dollar signs: $clean", clean.contains("$"))
+    assertFalse("Should strip raw frac: $clean", clean.contains("\\frac"))
+    assertTrue("Should convert bullet: $clean", clean.startsWith("• Approximation Trap:"))
+    assertTrue("Should convert fraction: $clean", clean.contains("(ab/100)"))
+    assertTrue("Should convert squared: $clean", clean.contains("²"))
+  }
+
+  @Test
+  fun nonHrStudyCatalogCoversAllSubjectsWithCompleteDetail() {
+    val subjects = NonHrStudyCatalog.chapters.map { it.subject }.toSet()
+    assertTrue(subjects.containsAll(setOf("Quant / Math", "Reasoning", "GK / GS", "English")))
+    NonHrStudyCatalog.chapters.forEach { ch ->
+      assertTrue(ch.conceptFoundation.isNotBlank())
+      assertTrue(ch.solvingMethod.isNotBlank())
+      assertTrue(ch.workedExample.isNotBlank())
+      assertTrue(ch.examTrap.isNotBlank())
+    }
   }
 }
