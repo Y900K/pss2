@@ -24,6 +24,23 @@ enum class DeepResearchMode(val label: String, val maxWords: Int) {
   DEEP_RESEARCH("Deep Research", 520),
 }
 
+enum class QuizTopic(val label: String, val focusHint: String) {
+  CORE_HR("Core HR & OB", "HR planning, OD, Groupthink, 9-box, motivation, performance, BHEL Core I-IX"),
+  LABOUR_CODES("4 Labour Codes", "21 Nov 2025 4 Labour Codes, Industrial Relations, Wage Code, OSH, Social Security"),
+  PAYROLL_TAX("Payroll & Tax 2025", "PF/EPS/EDLI 25k ceiling, ESIC 21k, Gratuity, Income-tax Act 2025 Form 130/138/Sec 392"),
+  GK_GS("GK / GS & PSU", "2025-26 National Affairs, Maharatna PSUs BHEL/CONCOR/CWC, Polity, Economy & Science"),
+  REASONING("Reasoning", "Syllogism, Venn Diagrams, Analogies, Coding-Decoding, Seating, Data Sufficiency"),
+  QUANT_MATH("Math / Quant", "Percentages, Ratios, Profit-Loss, Time-Work, Averages, Data Interpretation (DI)"),
+  ENGLISH("English", "Error spotting, Idioms, Reading Inference, Para-jumbles, Vocabulary, Active-Passive"),
+}
+
+enum class QuizTrendPattern(val label: String, val instruction: String) {
+  PAST_PYQ("Past PYQ", "Model on actual past CONCOR MT (P&A), BHEL ET (HR), and CWC memory-based CBT questions."),
+  PRESENT_2026("Present 2026", "Focus on Nov-Dec 2026 current statutory rules, new Labour Codes, and recent PSU CBT pattern."),
+  FUTURE_TREND("Future Predicted", "Predict next-cycle 2027 analytical, assertion-reason, and scenario-based PSU CBT traps."),
+  MIXED("Mixed Trend", "Blend Past PYQ traps, Present 2026 rules, and Future analytical scenario questions."),
+}
+
 enum class AiProvider(val displayName: String) {
   PRIMARY_CLOUD("Primary Cloud AI + Web Search"),
   SECONDARY_CLOUD("Fallback Cloud AI (Live Search Offline)"),
@@ -101,6 +118,9 @@ class RealtimeAiStreamClient(
     }
     val PRIMARY_ALT_GENERATE_URL: String by lazy {
       decodeEndpoint("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhL21vZGVscy9nZW1pbmktMy42LWZsYXNoOmdlbmVyYXRlQ29udGVudA==")
+    }
+    val PRIMARY_FLASH_GENERATE_URL: String by lazy {
+      decodeEndpoint("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhL21vZGVscy9nZW1pbmktMy41LWZsYXNoOmdlbmVyYXRlQ29udGVudA==")
     }
     val SECONDARY_CHAT_URL: String by lazy {
       decodeEndpoint("aHR0cHM6Ly9pbnRlZ3JhdGUuYXBpLm52aWRpYS5jb20vdjEvY2hhdC9jb21wbGV0aW9ucw==")
@@ -321,12 +341,11 @@ class RealtimeAiStreamClient(
           JSONObject().apply {
             put("temperature", 0.2)
             put("maxOutputTokens", 2000)
-            put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
           },
         )
       }
 
-      val urls = listOf(PRIMARY_GENERATE_URL, PRIMARY_ALT_GENERATE_URL)
+      val urls = listOf(PRIMARY_GENERATE_URL, PRIMARY_FLASH_GENERATE_URL, PRIMARY_ALT_GENERATE_URL)
       var lastErr: String? = null
       for (url in urls) {
         val request = Request.Builder()
@@ -489,6 +508,78 @@ class RealtimeAiStreamClient(
   }
 
   /**
+   * Generates [questionCount] non-repeating MCQs for any [QuizTopic] (HR, GK/GS, Reasoning, Math, English)
+   * following [QuizTrendPattern] (Past PYQ, Present 2026, Future Predicted, or Mixed).
+   */
+  suspend fun generateTopicTrendQuiz(
+    topic: QuizTopic,
+    trendPattern: QuizTrendPattern,
+    examTrackLabel: String,
+    questionCount: Int,
+    primaryApiKey: String,
+    secondaryApiKey: String,
+    excludeQuestions: Set<String> = emptySet(),
+  ): Result<List<AiGeneratedMcq>> = withContext(Dispatchers.IO) {
+    runCatching {
+      val safeCount = questionCount.coerceIn(3, 10)
+      val avoidList = excludeQuestions.toList().takeLast(15).joinToString(" | ")
+      val prompt = """
+        Generate exactly $safeCount unique, non-repeating CBT MCQs for $examTrackLabel.
+        Topic: ${topic.label} (${topic.focusHint})
+        Trend Pattern: ${trendPattern.label} — ${trendPattern.instruction}
+        Do NOT repeat any of these questions: $avoidList
+        For Indian HR/Law use Nov 2026 current law (4 Labour Codes in force 21 Nov 2025; PF ceiling ₹25,000; ESIC ₹21,000; Income-tax Act 2025 Form 130/138/Sec 392).
+        Respond ONLY with a valid JSON array of $safeCount objects, each with keys:
+        "question" (string), "options" (array of 4 strings), "correctIndex" (int 0..3), "explanation" (concise string with rule/shortcut).
+      """.trimIndent()
+
+      val rawResponse = when {
+        primaryApiKey.isNotBlank() -> {
+          generateGroundedContent(primaryApiKey, prompt, useSearchGrounding = false)
+            .getOrElse {
+              if (secondaryApiKey.isNotBlank()) {
+                callSecondaryNonStreaming(secondaryApiKey.trim(), "Return valid JSON array only.", prompt)
+              } else {
+                throw it
+              }
+            }
+        }
+        secondaryApiKey.isNotBlank() -> {
+          callSecondaryNonStreaming(secondaryApiKey.trim(), "Return valid JSON array only.", prompt)
+        }
+        else -> error("No AI key configured")
+      }
+
+      val start = rawResponse.indexOf('[')
+      val end = rawResponse.lastIndexOf(']')
+      require(start >= 0 && end > start) { "AI did not return a JSON MCQ array" }
+      val arr = JSONArray(rawResponse.substring(start, end + 1))
+      val out = mutableListOf<AiGeneratedMcq>()
+      for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val q = o.optString("question").trim()
+        val optsArr = o.optJSONArray("options") ?: continue
+        val opts = (0 until optsArr.length()).map { optsArr.optString(it).trim() }.filter { it.isNotEmpty() }
+        val correctIdx = o.optInt("correctIndex", 0).coerceIn(0, (opts.size - 1).coerceAtLeast(0))
+        val exp = o.optString("explanation").trim()
+        if (q.isNotBlank() && opts.size >= 4) {
+          out.add(
+            AiGeneratedMcq(
+              id = "ai_${topic.name}_${System.currentTimeMillis()}_$i",
+              question = q,
+              options = opts.take(4),
+              correctIndex = correctIdx,
+              explanation = exp.ifBlank { "${topic.label} (${trendPattern.label})." },
+            ),
+          )
+        }
+      }
+      require(out.isNotEmpty()) { "Parsed 0 valid AI MCQs" }
+      out
+    }
+  }
+
+  /**
    * Uses the saved Primary (live search grounded) or Fallback AI key to suggest targeted
    * YouTube study videos for a user's weak area, with safe curated search-URL fallback offline.
    */
@@ -582,8 +673,7 @@ class RealtimeAiStreamClient(
         "generationConfig",
         JSONObject().apply {
           put("temperature", 0.3)
-          put("maxOutputTokens", 900)
-          put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+          put("maxOutputTokens", if (maxWords > 250) 1800 else 900)
         },
       )
     }

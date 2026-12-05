@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -351,6 +352,7 @@ fun RealTimeAnalyticsScreen(
   if (showLogDialog) {
     LogMockDialog(
       defaultTrack = state.selectedExamTrack,
+      palette = palette,
       onDismiss = { showLogDialog = false },
       onSave = { label, track, score, maxScore, wrong, total ->
         onLogMockAttempt(label, track.name, score, maxScore, wrong, total)
@@ -689,6 +691,7 @@ private fun ExamBlueprintBar(
 @Composable
 private fun LogMockDialog(
   defaultTrack: ExamTrack,
+  palette: ReaderThemePalette,
   onDismiss: () -> Unit,
   onSave: (label: String, track: ExamTrack, score: Float, maxScore: Float, wrongCount: Int, totalAttempted: Int) -> Unit,
 ) {
@@ -716,10 +719,12 @@ private fun LogMockDialog(
             )
           }
         }
-        OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Mock Label") }, singleLine = true)
-        OutlinedTextField(value = scoreStr, onValueChange = { scoreStr = it }, label = { Text("Net Score (out of ${track.totalQuestions})") }, singleLine = true)
-        OutlinedTextField(value = wrongStr, onValueChange = { wrongStr = it }, label = { Text("Wrong Answers") }, singleLine = true)
-        OutlinedTextField(value = attemptedStr, onValueChange = { attemptedStr = it }, label = { Text("Total Attempted") }, singleLine = true)
+        val tfStyle = TextStyle(color = palette.onSurface, fontSize = 13.sp)
+        val tfColors = readerOutlinedTextFieldColors(palette)
+        OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Mock Label") }, textStyle = tfStyle, colors = tfColors, singleLine = true)
+        OutlinedTextField(value = scoreStr, onValueChange = { scoreStr = it }, label = { Text("Net Score (out of ${track.totalQuestions})") }, textStyle = tfStyle, colors = tfColors, singleLine = true)
+        OutlinedTextField(value = wrongStr, onValueChange = { wrongStr = it }, label = { Text("Wrong Answers") }, textStyle = tfStyle, colors = tfColors, singleLine = true)
+        OutlinedTextField(value = attemptedStr, onValueChange = { attemptedStr = it }, label = { Text("Total Attempted") }, textStyle = tfStyle, colors = tfColors, singleLine = true)
       }
     },
     confirmButton = {

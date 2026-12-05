@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.aistudio.hrhandbook.ai.AiProvider
 import com.aistudio.hrhandbook.ai.AiStreamEvent
+import com.aistudio.hrhandbook.ai.QuizTopic
+import com.aistudio.hrhandbook.ai.QuizTrendPattern
 import com.aistudio.hrhandbook.ai.RealtimeAiStreamClient
 import com.aistudio.hrhandbook.data.BhelCompleteSyllabusCatalog
 import com.aistudio.hrhandbook.data.ChatSavedMessage
@@ -541,5 +543,18 @@ class HandbookReaderTests {
     assertEquals("APPLIED", bhel.applicationStatus)
     assertEquals("APPLIED (PG)", cwc.applicationStatus)
     assertEquals("GIVEN (49.25)", concor.applicationStatus)
+  }
+
+  @Test
+  fun topicTrendEnumsAndFriendlyBackupValidationWork() = runTest {
+    assertTrue(QuizTopic.entries.containsAll(listOf(QuizTopic.GK_GS, QuizTopic.REASONING, QuizTopic.QUANT_MATH, QuizTopic.ENGLISH)))
+    assertTrue(QuizTrendPattern.entries.containsAll(listOf(QuizTrendPattern.PAST_PYQ, QuizTrendPattern.PRESENT_2026, QuizTrendPattern.FUTURE_TREND, QuizTrendPattern.MIXED)))
+    assertTrue(RealtimeAiStreamClient.PRIMARY_FLASH_GENERATE_URL.contains("3.5-flash"))
+
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val store = ReadingStateStore(context)
+    val bad = store.importProgressBackupJson("nvapi-12345-not-json")
+    assertTrue(bad.isFailure)
+    assertTrue(bad.exceptionOrNull()?.message?.contains("Backup JSON") == true)
   }
 }

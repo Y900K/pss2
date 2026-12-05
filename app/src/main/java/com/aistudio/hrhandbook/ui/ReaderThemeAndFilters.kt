@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -178,6 +180,23 @@ fun ReaderMaterialTheme(
     )
   }
   MaterialTheme(colorScheme = colorScheme, content = content)
+}
+
+@Composable
+fun readerOutlinedTextFieldColors(palette: ReaderThemePalette): TextFieldColors {
+  return OutlinedTextFieldDefaults.colors(
+    focusedTextColor = palette.onSurface,
+    unfocusedTextColor = palette.onSurface,
+    cursorColor = palette.accent,
+    focusedBorderColor = palette.accent,
+    unfocusedBorderColor = palette.divider,
+    focusedLabelColor = palette.accent,
+    unfocusedLabelColor = palette.onSurfaceMuted,
+    focusedPlaceholderColor = palette.onSurfaceMuted,
+    unfocusedPlaceholderColor = palette.onSurfaceMuted,
+    focusedContainerColor = palette.surface,
+    unfocusedContainerColor = palette.surface,
+  )
 }
 
 /**

@@ -53,6 +53,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -618,6 +619,8 @@ fun CompactChatbotSheet(
           value = input,
           onValueChange = { input = it },
           placeholder = { Text("Ask about p.${activePageIndex + 1}…", fontSize = 13.sp) },
+          textStyle = TextStyle(color = palette.onSurface, fontSize = 14.sp),
+          colors = readerOutlinedTextFieldColors(palette),
           singleLine = true,
           modifier = Modifier.weight(1f),
         )

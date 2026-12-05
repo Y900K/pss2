@@ -248,6 +248,9 @@ class MainActivity : ComponentActivity() {
               AppDestination.SYLLABUS_3D -> {
                 BhelCoreSyllabusScreen(
                   palette = palette,
+                  aiClient = aiClient,
+                  primaryApiKey = primaryKey,
+                  secondaryApiKey = secondaryKey,
                   onOpenSidebar = { scope.launch { drawerState.open() } },
                   onRecordQuizResult = { correct, total ->
                     scope.launch {

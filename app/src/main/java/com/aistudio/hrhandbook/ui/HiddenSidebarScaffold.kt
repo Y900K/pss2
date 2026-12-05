@@ -63,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -416,6 +417,8 @@ private fun SidebarContent(
           onValueChange = { searchQuery = it },
           placeholder = { Text("Search 30 pages (e.g. Form 130)…", fontSize = 12.sp) },
           leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+          textStyle = TextStyle(color = palette.onSurface, fontSize = 13.sp),
+          colors = readerOutlinedTextFieldColors(palette),
           singleLine = true,
           modifier = Modifier.fillMaxWidth(),
         )
@@ -535,6 +538,8 @@ private fun SidebarContent(
               value = noteDraft,
               onValueChange = { noteDraft = it },
               label = { Text("Note for p.${currentPageIndex + 1}") },
+              textStyle = TextStyle(color = palette.onSurface, fontSize = 13.sp),
+              colors = readerOutlinedTextFieldColors(palette),
               minLines = 2,
               maxLines = 4,
               modifier = Modifier.fillMaxWidth(),

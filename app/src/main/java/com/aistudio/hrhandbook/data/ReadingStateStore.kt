@@ -398,7 +398,11 @@ class ReadingStateStore(
   }
 
   suspend fun importProgressBackupJson(rawJson: String): Result<String> = runCatching {
-    val obj = JSONObject(rawJson.trim())
+    val trimmed = rawJson.trim()
+    require(trimmed.startsWith("{")) {
+      "Clipboard has text/API key, not a Backup JSON. Tap 'Copy Backup' first."
+    }
+    val obj = JSONObject(trimmed)
     require(obj.has("mockHistoryJson") || obj.has("readPages") || obj.has("quizAttempts")) {
       "Invalid backup JSON format"
     }

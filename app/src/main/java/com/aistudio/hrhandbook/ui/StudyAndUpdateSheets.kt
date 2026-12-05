@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
@@ -58,6 +59,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aistudio.hrhandbook.BuildConfig
+import com.aistudio.hrhandbook.ai.AiGeneratedMcq
+import com.aistudio.hrhandbook.ai.QuizTopic
+import com.aistudio.hrhandbook.ai.QuizTrendPattern
 import com.aistudio.hrhandbook.ai.RealtimeAiStreamClient
 import com.aistudio.hrhandbook.data.ConcorPastPaperCatalog
 import com.aistudio.hrhandbook.data.ExamTrack
@@ -167,40 +171,57 @@ fun FlashcardsAndQuizScreen(
         },
       )
 
-      FlowRow(
+      LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth(),
       ) {
-        FilterChip(
-          selected = tab == 0,
-          onClick = { tab = 0 },
-          label = { Text("Flashcards", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
-        )
-        FilterChip(
-          selected = tab == 1,
-          onClick = { tab = 1 },
-          label = { Text("Practice Quiz", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
-        )
-        FilterChip(
-          selected = tab == 2,
-          onClick = { tab = 2 },
-          label = { Text("CONCOR Key (49.25)", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
-        )
-        FilterChip(
-          selected = tab == 3,
-          onClick = { tab = 3 },
-          label = { Text("Timed CBT", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
-        )
-        if (tab != 2 && tab != 3) {
+        item {
           FilterChip(
-            selected = filterSectionOnly,
-            onClick = {
-              filterSectionOnly = !filterSectionOnly
-              cardIdx = 0
-              cardFlipped = false
-            },
-            label = { Text("Sec $activeSectionNumber Only", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+            selected = tab == 0,
+            onClick = { tab = 0 },
+            label = { Text("Flashcards", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
           )
+        }
+        item {
+          FilterChip(
+            selected = tab == 1,
+            onClick = { tab = 1 },
+            label = { Text("Practice Quiz", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+          )
+        }
+        item {
+          FilterChip(
+            selected = tab == 4,
+            onClick = { tab = 4 },
+            label = { Text("AI Practice", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+          )
+        }
+        item {
+          FilterChip(
+            selected = tab == 2,
+            onClick = { tab = 2 },
+            label = { Text("CONCOR Key (49.25)", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+          )
+        }
+        item {
+          FilterChip(
+            selected = tab == 3,
+            onClick = { tab = 3 },
+            label = { Text("Timed CBT", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+          )
+        }
+        if (tab == 0 || tab == 1) {
+          item {
+            FilterChip(
+              selected = filterSectionOnly,
+              onClick = {
+                filterSectionOnly = !filterSectionOnly
+                cardIdx = 0
+                cardFlipped = false
+              },
+              label = { Text("Sec $activeSectionNumber Only", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+            )
+          }
         }
       }
 
@@ -432,7 +453,7 @@ fun FlashcardsAndQuizScreen(
           onRecordMockAttempt = onRecordMockAttempt,
           modifier = Modifier.weight(1f),
         )
-      } else {
+      } else if (tab == 3) {
         TimedCbtSimulatorContent(
           textScale = textScale,
           selectedExamTrack = selectedExamTrack,
@@ -442,6 +463,228 @@ fun FlashcardsAndQuizScreen(
           onMarkQuestionsSeen = onMarkQuestionsSeen,
           modifier = Modifier.weight(1f),
         )
+      } else {
+        AiPracticeStudioContent(
+          textScale = textScale,
+          selectedExamTrack = selectedExamTrack,
+          seenQuestionIds = seenQuestionIds,
+          palette = palette,
+          aiClient = aiClient,
+          primaryApiKey = primaryApiKey,
+          secondaryApiKey = secondaryApiKey,
+          onRecordMockAttempt = onRecordMockAttempt,
+          onMarkQuestionsSeen = onMarkQuestionsSeen,
+          modifier = Modifier.weight(1f),
+        )
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AiPracticeStudioContent(
+  textScale: Float,
+  selectedExamTrack: ExamTrack,
+  seenQuestionIds: Set<String>,
+  palette: ReaderThemePalette,
+  aiClient: RealtimeAiStreamClient,
+  primaryApiKey: String,
+  secondaryApiKey: String,
+  onRecordMockAttempt: (label: String, examCode: String, score: Float, maxScore: Float, accuracyPct: Int, negativeLoss: Float, correct: Int, total: Int) -> Unit,
+  onMarkQuestionsSeen: (Set<String>) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val scope = rememberCoroutineScope()
+  var selectedTopic by remember { mutableStateOf(QuizTopic.CORE_HR) }
+  var selectedTrend by remember { mutableStateOf(QuizTrendPattern.MIXED) }
+  var questionCount by remember { mutableIntStateOf(5) }
+  var isGenerating by remember { mutableStateOf(false) }
+  var statusMsg by remember { mutableStateOf("") }
+  var mcqs by remember { mutableStateOf<List<AiGeneratedMcq>>(emptyList()) }
+  val answers = remember { mutableStateMapOf<String, Int>() }
+  var submitted by remember { mutableStateOf(false) }
+
+  LazyColumn(
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+    modifier = modifier.fillMaxWidth().padding(bottom = 16.dp),
+  ) {
+    item {
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = palette.accentContainer.copy(alpha = 0.45f),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            text = "AI Topic & Trend Quiz Studio (${selectedExamTrack.shortLabel})",
+            fontSize = (14f * textScale).sp,
+            fontWeight = FontWeight.Bold,
+            color = palette.onSurface,
+          )
+          Text(
+            text = "Pick Subject (HR, GK/GS, Reasoning, Math, English) & Pattern (Past / Present / Future):",
+            fontSize = (11.5f * textScale).sp,
+            color = palette.onSurfaceMuted,
+          )
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            QuizTopic.entries.forEach { topic ->
+              FilterChip(
+                selected = selectedTopic == topic,
+                onClick = { selectedTopic = topic },
+                label = { Text(topic.label, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+              )
+            }
+          }
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            QuizTrendPattern.entries.forEach { trend ->
+              FilterChip(
+                selected = selectedTrend == trend,
+                onClick = { selectedTrend = trend },
+                label = { Text(trend.label, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+              )
+            }
+            listOf(5, 10).forEach { cnt ->
+              FilterChip(
+                selected = questionCount == cnt,
+                onClick = { questionCount = cnt },
+                label = { Text("$cnt Qs", fontSize = 11.sp, maxLines = 1, softWrap = false) },
+              )
+            }
+          }
+          Button(
+            enabled = !isGenerating,
+            onClick = {
+              scope.launch {
+                isGenerating = true
+                submitted = false
+                answers.clear()
+                statusMsg = "Generating $questionCount non-repeating ${selectedTopic.label} (${selectedTrend.label}) MCQs…"
+                val seenTexts = HandbookQuizAndFlashcards.mcqs
+                  .filter { it.id in seenQuestionIds }
+                  .map { it.question }
+                  .toSet()
+                aiClient.generateTopicTrendQuiz(
+                  topic = selectedTopic,
+                  trendPattern = selectedTrend,
+                  examTrackLabel = selectedExamTrack.label,
+                  questionCount = questionCount,
+                  primaryApiKey = primaryApiKey,
+                  secondaryApiKey = secondaryApiKey,
+                  excludeQuestions = seenTexts,
+                ).onSuccess { generated ->
+                  mcqs = generated
+                  statusMsg = "Generated ${generated.size} fresh ${selectedTopic.label} MCQs!"
+                }.onFailure { err ->
+                  val fallback = HandbookQuizAndFlashcards.mcqs.filter { it.id !in seenQuestionIds }
+                    .ifEmpty { HandbookQuizAndFlashcards.mcqs }
+                    .shuffled()
+                    .take(questionCount)
+                    .map { AiGeneratedMcq(it.id, it.question, it.options, it.correctIndex, it.explanation) }
+                  mcqs = fallback
+                  statusMsg = "Offline fallback (${err.message ?: "no AI key"}) — loaded ${fallback.size} unseen MCQs."
+                }
+                isGenerating = false
+              }
+            },
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text(
+              text = if (isGenerating) "Generating AI Quiz…" else "Generate ${selectedTopic.label} Quiz",
+              maxLines = 1,
+              softWrap = false,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          if (statusMsg.isNotBlank()) {
+            Text(statusMsg, fontSize = (11.5f * textScale).sp, color = palette.accent)
+          }
+        }
+      }
+    }
+
+    items(mcqs.size) { idx ->
+      val q = mcqs[idx]
+      val chosen = answers[q.id]
+      Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = palette.surfaceVariant.copy(alpha = 0.55f),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+          Text(
+            text = "${idx + 1}. ${q.question}",
+            fontSize = (13f * textScale).sp,
+            fontWeight = FontWeight.SemiBold,
+          )
+          q.options.forEachIndexed { optIdx, optText ->
+            val isSelected = chosen == optIdx
+            val isCorrect = submitted && optIdx == q.correctIndex
+            Surface(
+              shape = RoundedCornerShape(8.dp),
+              color = when {
+                isCorrect -> palette.accentContainer
+                isSelected -> palette.accent.copy(alpha = 0.22f)
+                else -> palette.surface
+              },
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = !submitted) { answers[q.id] = optIdx },
+            ) {
+              Text(optText, fontSize = (12f * textScale).sp, modifier = Modifier.padding(10.dp))
+            }
+          }
+          if (submitted) {
+            Text(q.explanation, fontSize = (11.5f * textScale).sp, color = palette.accent)
+          }
+        }
+      }
+    }
+
+    if (mcqs.isNotEmpty()) {
+      item {
+        val attempted = answers.size
+        val correct = mcqs.count { answers[it.id] == it.correctIndex }
+        val wrong = attempted - correct
+        val negLoss = if (selectedExamTrack == ExamTrack.NTPC_CIL_AAI) 0f else wrong * 0.25f
+        val netScore = (correct - negLoss).coerceAtLeast(0f)
+        if (submitted) {
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = palette.accentContainer,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text(
+              text = "Saved to Analytics: $netScore/${mcqs.size} · $correct/$attempted correct (-$negLoss neg)",
+              fontSize = (13f * textScale).sp,
+              fontWeight = FontWeight.Bold,
+              color = palette.onAccentContainer,
+              modifier = Modifier.padding(12.dp),
+            )
+          }
+        } else {
+          Button(
+            enabled = attempted > 0,
+            onClick = {
+              submitted = true
+              val acc = ((correct * 100f) / attempted).toInt().coerceIn(0, 100)
+              onMarkQuestionsSeen(answers.keys.toSet())
+              onRecordMockAttempt(
+                "AI ${selectedTopic.label}",
+                selectedExamTrack.name,
+                netScore,
+                mcqs.size.toFloat(),
+                acc,
+                negLoss,
+                correct,
+                attempted,
+              )
+            },
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text("Submit & Save to Analytics ($attempted/${mcqs.size})", maxLines = 1, softWrap = false)
+          }
+        }
       }
     }
   }

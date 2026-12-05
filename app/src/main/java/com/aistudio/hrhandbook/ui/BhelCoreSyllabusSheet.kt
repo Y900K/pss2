@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,19 +61,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aistudio.hrhandbook.ai.RealtimeAiStreamClient
 import com.aistudio.hrhandbook.data.BhelCompleteSyllabusCatalog
 import com.aistudio.hrhandbook.data.BhelCoreModule
 import com.aistudio.hrhandbook.data.GeneralSectionTrack
 import com.aistudio.hrhandbook.data.HandbookQuizAndFlashcards
+import com.aistudio.hrhandbook.data.HandbookTocAndSearchIndex
 import com.aistudio.hrhandbook.data.NegativeMarkingMode
 import com.aistudio.hrhandbook.data.SyllabusComparisonTable
 import com.aistudio.hrhandbook.data.Visual3DLayer
 import com.aistudio.hrhandbook.data.Visual3DStyle
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BhelCoreSyllabusScreen(
   palette: ReaderThemePalette,
+  aiClient: RealtimeAiStreamClient,
+  primaryApiKey: String,
+  secondaryApiKey: String,
   onOpenSidebar: () -> Unit,
   onRecordQuizResult: (correct: Int, total: Int) -> Unit,
   onJumpToPage: (Int) -> Unit,
@@ -116,7 +123,7 @@ fun BhelCoreSyllabusScreen(
               horizontalArrangement = Arrangement.spacedBy(6.dp),
               verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-              CompactBadge("Core HR Topics I–IX", palette)
+              CompactBadge("Core HR Topics Iâ€“IX", palette)
               CompactBadge("General 120Q", palette)
               CompactBadge("3D Visuals", palette)
             }
@@ -137,36 +144,31 @@ fun BhelCoreSyllabusScreen(
         },
       )
 
-      Row(
+      LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        modifier = Modifier.fillMaxWidth(),
       ) {
-        FilterChip(
-          selected = activeTab == 0,
-          onClick = { activeTab = 0 },
-          label = {
-            Text(
-              text = "Core HR (Topics I–IX)",
-              maxLines = 1,
-              softWrap = false,
-              overflow = TextOverflow.Ellipsis,
-            )
-          },
-          modifier = Modifier.weight(1f).fillMaxHeight(),
-        )
-        FilterChip(
-          selected = activeTab == 1,
-          onClick = { activeTab = 1 },
-          label = {
-            Text(
-              text = "General 120Q Blueprint",
-              maxLines = 1,
-              softWrap = false,
-              overflow = TextOverflow.Ellipsis,
-            )
-          },
-          modifier = Modifier.weight(1f).fillMaxHeight(),
-        )
+        item {
+          FilterChip(
+            selected = activeTab == 0,
+            onClick = { activeTab = 0 },
+            label = { Text("Core HR Iâ€“IX", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+          )
+        }
+        item {
+          FilterChip(
+            selected = activeTab == 1,
+            onClick = { activeTab = 1 },
+            label = { Text("General 120Q", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+          )
+        }
+        item {
+          FilterChip(
+            selected = activeTab == 2,
+            onClick = { activeTab = 2 },
+            label = { Text("3D Material (All)", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+          )
+        }
       }
 
       Spacer(Modifier.height(8.dp))
@@ -206,10 +208,22 @@ fun BhelCoreSyllabusScreen(
           },
           modifier = Modifier.weight(1f).fillMaxWidth(),
         )
-      } else {
+      } else if (activeTab == 1) {
         GeneralSectionBlueprintContent(
           tracks = BhelCompleteSyllabusCatalog.generalSectionTracks,
           palette = palette,
+          modifier = Modifier.weight(1f).fillMaxWidth(),
+        )
+      } else {
+        Expanded3DReadingMaterialContent(
+          textScale = textScale,
+          palette = palette,
+          aiClient = aiClient,
+          primaryApiKey = primaryApiKey,
+          secondaryApiKey = secondaryApiKey,
+          onJumpToPage = { pageNumber ->
+            onJumpToPage((pageNumber - 1).coerceAtLeast(0))
+          },
           modifier = Modifier.weight(1f).fillMaxWidth(),
         )
       }
@@ -312,7 +326,7 @@ private fun CoreModuleContent(
           }
           Text("High-Yield Facts", fontSize = (13f * textScale).sp, fontWeight = FontWeight.Bold, color = palette.onSurface)
           module.keyFacts.forEach { fact ->
-            Text("• $fact", fontSize = (12f * textScale).sp, lineHeight = (17f * textScale).sp, color = palette.onSurface)
+            Text("â€¢ $fact", fontSize = (12f * textScale).sp, lineHeight = (17f * textScale).sp, color = palette.onSurface)
           }
         }
       }
@@ -421,6 +435,7 @@ private fun CoreModuleContent(
     }
   }
 }
+
 
 @Composable
 private fun Interactive3DVisualCard(
@@ -600,6 +615,7 @@ private fun Interactive3DVisualCard(
   }
 }
 
+
 @Composable
 private fun ComparisonTableCard(
   table: SyllabusComparisonTable,
@@ -654,6 +670,7 @@ private fun ComparisonTableCard(
     }
   }
 }
+
 
 @Composable
 private fun GeneralSectionBlueprintContent(
@@ -716,6 +733,156 @@ private fun GeneralSectionBlueprintContent(
               }
               Spacer(Modifier.width(8.dp))
               CompactBadge("${item.questionCount}Q", palette)
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+private data class Study3DCardItem(
+  val id: String,
+  val category: String,
+  val title: String,
+  val highlights: String,
+  val pdfPage: Int?,
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Expanded3DReadingMaterialContent(
+  textScale: Float,
+  palette: ReaderThemePalette,
+  aiClient: RealtimeAiStreamClient,
+  primaryApiKey: String,
+  secondaryApiKey: String,
+  onJumpToPage: (Int) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val scope = rememberCoroutineScope()
+  val aiNotes = remember { mutableStateMapOf<String, String>() }
+  var loadingId by remember { mutableStateOf<String?>(null) }
+
+  val cards = remember {
+    listOf(
+      Study3DCardItem(
+        id = "apt_math",
+        category = "Quant / Math",
+        title = "Speed Math, DI & Profit-Loss Formulas",
+        highlights = "Successive % = a+b+(ab/100); CI-SI 2yr = P(r/100)^2; Work = 1/T; Ratio scaling & Pie/Bar DI estimation.",
+        pdfPage = null,
+      ),
+      Study3DCardItem(
+        id = "apt_reas",
+        category = "Reasoning",
+        title = "Syllogism, Venn, Analogies & Seating",
+        highlights = "All A are B != All B are A; 'Some not' never follows from positive premises; Circular/linear left-right anchor.",
+        pdfPage = null,
+      ),
+      Study3DCardItem(
+        id = "apt_gk",
+        category = "GK / GS",
+        title = "2025â€“26 National Affairs, PSU & Polity",
+        highlights = "Maharatna PSUs (BHEL, Coal India, NTPC, ONGC, IOCL, GAIL, SAIL); Labour in Concurrent List; Union Budget & S.O. 5109(E).",
+        pdfPage = null,
+      ),
+      Study3DCardItem(
+        id = "apt_eng",
+        category = "English",
+        title = "Inference, Subject-Verb & Error Traps",
+        highlights = "Neither/Nor agrees with nearest subject; 'Scarcely/Hardly...when'; strict passage inference (no outside assumptions).",
+        pdfPage = null,
+      ),
+    ) + HandbookTocAndSearchIndex.sections.map { sec ->
+      Study3DCardItem(
+        id = "sec_${sec.sectionNumber}",
+        category = sec.part.code,
+        title = "${sec.code}: ${sec.title}",
+        highlights = "${sec.subtitle} (pp.${sec.startPage}â€“${sec.endPage})",
+        pdfPage = sec.startPage,
+      )
+    }
+  }
+
+  LazyColumn(
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+    modifier = modifier.padding(bottom = 18.dp),
+  ) {
+    items(cards.size) { idx ->
+      val card = cards[idx]
+      Surface(
+        shape = RoundedCornerShape(15.dp),
+        color = palette.surfaceVariant.copy(alpha = 0.62f),
+        tonalElevation = 2.dp,
+        modifier = Modifier
+          .fillMaxWidth()
+          .graphicsLayer {
+            rotationX = 3f
+            cameraDistance = 12f * density
+          },
+      ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            CompactBadge(card.category, palette)
+            card.pdfPage?.let { CompactBadge("p.$it", palette) }
+          }
+          Text(
+            text = card.title,
+            fontSize = (13.5f * textScale).sp,
+            fontWeight = FontWeight.Bold,
+            color = palette.onSurface,
+          )
+          Text(
+            text = card.highlights,
+            fontSize = (12f * textScale).sp,
+            lineHeight = (17f * textScale).sp,
+            color = palette.onSurfaceMuted,
+          )
+          val aiSummary = aiNotes[card.id]
+          if (aiSummary != null) {
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = palette.accentContainer.copy(alpha = 0.55f),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text(
+                text = aiSummary,
+                fontSize = (11.5f * textScale).sp,
+                color = palette.onSurface,
+                modifier = Modifier.padding(10.dp),
+              )
+            }
+          }
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            card.pdfPage?.let { p ->
+              OutlinedButton(onClick = { onJumpToPage(p) }) {
+                Text("Open p.$p", fontSize = 11.sp, maxLines = 1, softWrap = false)
+              }
+            }
+            OutlinedButton(
+              enabled = loadingId != card.id,
+              onClick = {
+                scope.launch {
+                  loadingId = card.id
+                  aiNotes[card.id] = aiClient.explainMcqWithAi(
+                    question = "Give high-yield BHEL ET (HR) & CWC/CONCOR revision notes + 2 exam traps for: ${card.title}",
+                    correctOption = card.highlights,
+                    chosenOption = null,
+                    examTrackLabel = "BHEL ET (HR) & PSU CBT",
+                    primaryApiKey = primaryApiKey,
+                    secondaryApiKey = secondaryApiKey,
+                  ).getOrElse { it.message ?: "Add API key in AI & Settings for AI Deep Dive." }
+                  loadingId = null
+                }
+              },
+            ) {
+              Text(
+                text = if (loadingId == card.id) "Researchingâ€¦" else "AI Deep Dive",
+                fontSize = 11.sp,
+                maxLines = 1,
+                softWrap = false,
+              )
             }
           }
         }

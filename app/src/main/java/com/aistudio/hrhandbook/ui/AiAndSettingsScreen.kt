@@ -59,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -239,6 +240,8 @@ fun AiAndSettingsScreen(
               label = { Text("Primary Cloud AI Key (Live Grounded Search)") },
               placeholder = { Text("Paste Primary API key here…") },
               visualTransformation = if (showPrimaryPlain) VisualTransformation.None else PasswordVisualTransformation(),
+              textStyle = TextStyle(color = palette.onSurface, fontSize = 14.sp),
+              colors = readerOutlinedTextFieldColors(palette),
               trailingIcon = {
                 Row {
                   IconButton(onClick = {
@@ -324,6 +327,8 @@ fun AiAndSettingsScreen(
               label = { Text("Fallback Cloud AI Key (Optional)") },
               placeholder = { Text("Paste Fallback API key here…") },
               visualTransformation = if (showSecondaryPlain) VisualTransformation.None else PasswordVisualTransformation(),
+              textStyle = TextStyle(color = palette.onSurface, fontSize = 14.sp),
+              colors = readerOutlinedTextFieldColors(palette),
               trailingIcon = {
                 Row {
                   IconButton(onClick = {
