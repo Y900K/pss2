@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,6 +55,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -103,7 +105,7 @@ fun BhelCoreSyllabusScreen(
         title = {
           Column {
             Text(
-              text = "3D Core HR & General Blueprint",
+              text = "3D Core HR",
               fontSize = 17.sp,
               fontWeight = FontWeight.Bold,
               maxLines = 1,
@@ -426,6 +428,8 @@ private fun Interactive3DVisualCard(
   palette: ReaderThemePalette,
 ) {
   var selectedNodeIdx by remember(layer.title) { mutableIntStateOf(0) }
+  var orbitX by remember(layer.title) { mutableFloatStateOf(12f) }
+  var orbitY by remember(layer.title) { mutableFloatStateOf(-6f) }
   val nodes = layer.nodes
   val selectedNode = nodes.getOrNull(selectedNodeIdx)
 
@@ -435,21 +439,57 @@ private fun Interactive3DVisualCard(
     modifier = Modifier.fillMaxWidth(),
   ) {
     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      Text(layer.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = palette.onSurface)
+      Row(
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Text(
+          text = layer.title,
+          fontSize = 14.sp,
+          fontWeight = FontWeight.Bold,
+          color = palette.onSurface,
+          modifier = Modifier.weight(1f),
+        )
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = palette.surface,
+          modifier = Modifier.clickable {
+            orbitX = 12f
+            orbitY = -6f
+          },
+        ) {
+          Text(
+            text = if (orbitX == 12f && orbitY == -6f) "Drag 3D" else "Reset 3D",
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.accent,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+          )
+        }
+      }
       Text(layer.subtitle, fontSize = 11.sp, color = palette.onSurfaceMuted)
 
-      // 3D Isometric / Perspective Canvas Stage (pinch-to-zoom & pan enabled)
+      // Interactive 3D Touch-Orbit + Pinch-to-Zoom Canvas Stage
       PinchZoomDiagramBox(modifier = Modifier.fillMaxWidth()) {
         Box(
           modifier = Modifier
             .fillMaxWidth()
-            .height(140.dp)
+            .height(148.dp)
+            .pointerInput(layer.title) {
+              detectDragGestures { change, dragAmount ->
+                change.consume()
+                orbitY = (orbitY + dragAmount.x * 0.16f).coerceIn(-24f, 24f)
+                orbitX = (orbitX - dragAmount.y * 0.16f).coerceIn(-18f, 24f)
+              }
+            }
             .graphicsLayer {
-              rotationX = 12f
-              cameraDistance = 12f * density
+              rotationX = orbitX
+              rotationY = orbitY
+              cameraDistance = 11f * density
             },
         ) {
-          Canvas(modifier = Modifier.fillMaxWidth().height(140.dp)) {
+          Canvas(modifier = Modifier.fillMaxWidth().height(148.dp)) {
           val count = nodes.size.coerceAtLeast(1)
           val slotW = size.width / count
           nodes.forEachIndexed { idx, node ->

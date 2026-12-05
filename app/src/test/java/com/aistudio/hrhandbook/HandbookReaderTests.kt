@@ -526,4 +526,20 @@ class HandbookReaderTests {
     engine.close()
     assertNull(engine.getCachedPage(0))
   }
+
+  @Test
+  fun active2026ModelsAndAppliedPsuTargetsConfigured() {
+    assertTrue(RealtimeAiStreamClient.PRIMARY_STREAM_URL.contains("3.5-flash-lite"))
+    assertFalse(RealtimeAiStreamClient.PRIMARY_STREAM_URL.contains("2.5-flash"))
+    assertTrue(RealtimeAiStreamClient.SECONDARY_MODEL.contains("nemotron-3.5-lightning"))
+    assertFalse(RealtimeAiStreamClient.SECONDARY_MODEL.contains("llama-3.3-70b"))
+
+    val targets = DailyPsuIntelPrompt.computeTargetCountdowns(LocalDate.of(2026, 12, 5))
+    val bhel = targets.first { it.organization == "BHEL" }
+    val cwc = targets.first { it.organization.startsWith("CWC") }
+    val concor = targets.first { it.organization == "CONCOR" }
+    assertEquals("APPLIED", bhel.applicationStatus)
+    assertEquals("APPLIED (PG)", cwc.applicationStatus)
+    assertEquals("GIVEN (49.25)", concor.applicationStatus)
+  }
 }

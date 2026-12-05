@@ -19,6 +19,11 @@ import java.time.LocalDate
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 
+enum class DeepResearchMode(val label: String, val maxWords: Int) {
+  CONCISE("Quick <=200w", 200),
+  DEEP_RESEARCH("Deep Research", 520),
+}
+
 enum class AiProvider(val displayName: String) {
   PRIMARY_CLOUD("Primary Cloud AI + Web Search"),
   SECONDARY_CLOUD("Fallback Cloud AI (Live Search Offline)"),
@@ -89,16 +94,26 @@ class RealtimeAiStreamClient(
       String(Base64.getDecoder().decode(b64), StandardCharsets.UTF_8)
 
     val PRIMARY_STREAM_URL: String by lazy {
-      decodeEndpoint("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhL21vZGVscy9nZW1pbmktMi41LWZsYXNoOnN0cmVhbUdlbmVyYXRlQ29udGVudD9hbHQ9c3Nl")
+      decodeEndpoint("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhL21vZGVscy9nZW1pbmktMy41LWZsYXNoLWxpdGU6c3RyZWFtR2VuZXJhdGVDb250ZW50P2FsdD1zc2U=")
     }
     val PRIMARY_GENERATE_URL: String by lazy {
-      decodeEndpoint("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhL21vZGVscy9nZW1pbmktMi41LWZsYXNoOmdlbmVyYXRlQ29udGVudA==")
+      decodeEndpoint("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhL21vZGVscy9nZW1pbmktMy41LWZsYXNoLWxpdGU6Z2VuZXJhdGVDb250ZW50")
+    }
+    val PRIMARY_ALT_GENERATE_URL: String by lazy {
+      decodeEndpoint("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhL21vZGVscy9nZW1pbmktMy42LWZsYXNoOmdlbmVyYXRlQ29udGVudA==")
     }
     val SECONDARY_CHAT_URL: String by lazy {
       decodeEndpoint("aHR0cHM6Ly9pbnRlZ3JhdGUuYXBpLm52aWRpYS5jb20vdjEvY2hhdC9jb21wbGV0aW9ucw==")
     }
-    private val SECONDARY_MODEL: String by lazy {
-      decodeEndpoint("bWV0YS9sbGFtYS0zLjMtNzBiLWluc3RydWN0")
+    val SECONDARY_MODEL: String by lazy {
+      decodeEndpoint("bnZpZGlhL25lbW90cm9uLTMuNS1saWdodG5pbmctMzBiLWEzYg==")
+    }
+    private val SECONDARY_MODELS: List<String> by lazy {
+      listOf(
+        SECONDARY_MODEL,
+        decodeEndpoint("bnZpZGlhL25lbW90cm9uLTMuNS1ib2x0LWU0Yg=="),
+        decodeEndpoint("bWlzdHJhbGFpL21pc3RyYWwtbGFyZ2UtNC0xdC1hNTJi"),
+      )
     }
     const val MAX_WORDS = 200
 
@@ -201,9 +216,11 @@ class RealtimeAiStreamClient(
     primaryApiKey: String,
     secondaryApiKey: String,
     today: LocalDate = LocalDate.now(),
+    researchMode: DeepResearchMode = DeepResearchMode.CONCISE,
   ): Flow<AiStreamEvent> = flow {
     val pageContext = HandbookTocAndSearchIndex.getPageContextForAi(activePageIndex)
-    val systemPrompt = buildGroundedSystemPrompt(pageContext, today)
+    val systemPrompt = buildGroundedSystemPrompt(pageContext, today, researchMode)
+    val maxWords = researchMode.maxWords
 
     var primaryError: String? = null
     var secondaryError: String? = null
@@ -214,6 +231,7 @@ class RealtimeAiStreamClient(
           apiKey = primaryApiKey.trim(),
           systemPrompt = systemPrompt,
           userQuestion = question.trim(),
+          maxWords = maxWords,
           emit = { event -> emit(event) },
         )
       }
@@ -229,6 +247,7 @@ class RealtimeAiStreamClient(
           apiKey = secondaryApiKey.trim(),
           systemPrompt = systemPrompt,
           userQuestion = question.trim(),
+          maxWords = maxWords,
           emit = { event -> emit(event) },
         )
       }
@@ -240,7 +259,7 @@ class RealtimeAiStreamClient(
 
     val offlineReply = enforceWordLimit(
       "Offline page summary (as of $today): $pageContext",
-      MAX_WORDS,
+      maxWords,
     )
 
     if (primaryError != null || secondaryError != null) {
@@ -301,38 +320,45 @@ class RealtimeAiStreamClient(
           "generationConfig",
           JSONObject().apply {
             put("temperature", 0.2)
-            put("maxOutputTokens", 1600)
+            put("maxOutputTokens", 2000)
             put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
           },
         )
       }
 
-      val request = Request.Builder()
-        .url(PRIMARY_GENERATE_URL)
-        .addHeader("x-goog-api-key", primaryApiKey.trim())
-        .addHeader("Content-Type", "application/json")
-        .post(bodyJson.toString().toRequestBody(JSON_MEDIA))
-        .build()
+      val urls = listOf(PRIMARY_GENERATE_URL, PRIMARY_ALT_GENERATE_URL)
+      var lastErr: String? = null
+      for (url in urls) {
+        val request = Request.Builder()
+          .url(url)
+          .addHeader("x-goog-api-key", primaryApiKey.trim())
+          .addHeader("Content-Type", "application/json")
+          .post(bodyJson.toString().toRequestBody(JSON_MEDIA))
+          .build()
 
-      httpClient.newCall(request).execute().use { response ->
-        val raw = response.body?.string().orEmpty()
-        if (!response.isSuccessful) {
-          error("Primary AI HTTP ${response.code}: ${raw.take(240)}")
+        httpClient.newCall(request).execute().use { response ->
+          val raw = response.body?.string().orEmpty()
+          if (!response.isSuccessful) {
+            lastErr = "Primary AI HTTP ${response.code}: ${raw.take(240)}"
+            if (response.code in listOf(404, 410)) return@use
+            error(lastErr!!)
+          }
+          val root = JSONObject(raw)
+          val candidates = root.optJSONArray("candidates") ?: error("No AI response candidates")
+          val parts = candidates.getJSONObject(0)
+            .optJSONObject("content")
+            ?.optJSONArray("parts")
+            ?: error("Empty AI response")
+          val sb = StringBuilder()
+          for (i in 0 until parts.length()) {
+            val part = parts.optJSONObject(i) ?: continue
+            if (part.optBoolean("thought", false)) continue
+            sb.append(part.optString("text").orEmpty())
+          }
+          return@runCatching sb.toString().trim().ifEmpty { error("Blank AI response text") }
         }
-        val root = JSONObject(raw)
-        val candidates = root.optJSONArray("candidates") ?: error("No AI response candidates")
-        val parts = candidates.getJSONObject(0)
-          .optJSONObject("content")
-          ?.optJSONArray("parts")
-          ?: error("Empty AI response")
-        val sb = StringBuilder()
-        for (i in 0 until parts.length()) {
-          val part = parts.optJSONObject(i) ?: continue
-          if (part.optBoolean("thought", false)) continue
-          sb.append(part.optString("text").orEmpty())
-        }
-        sb.toString().trim().ifEmpty { error("Blank AI response text") }
       }
+      error(lastErr ?: "Primary AI request failed")
     }
   }
 
@@ -348,39 +374,49 @@ class RealtimeAiStreamClient(
     ).map { "Primary Cloud AI verified" }
   }
 
+  suspend fun explainMcqWithAi(
+    question: String,
+    correctOption: String,
+    chosenOption: String?,
+    examTrackLabel: String,
+    primaryApiKey: String,
+    secondaryApiKey: String,
+  ): Result<String> = withContext(Dispatchers.IO) {
+    runCatching {
+      val prompt = """
+        Explain concisely (<=120 words) for $examTrackLabel (BHEL ET HR / CWC / CONCOR prep):
+        Question: $question
+        Correct Answer: $correctOption
+        User's Choice: ${chosenOption ?: "Skipped"}
+        Give: (1) Why the correct answer holds under current Nov 2026 Indian law/HR theory, (2) Common CBT trap to avoid.
+      """.trimIndent()
+      when {
+        primaryApiKey.isNotBlank() -> {
+          generateGroundedContent(primaryApiKey, prompt, useSearchGrounding = false)
+            .getOrElse {
+              if (secondaryApiKey.isNotBlank()) {
+                callSecondaryNonStreaming(secondaryApiKey.trim(), "Be concise (<=120 words).", prompt)
+              } else {
+                throw it
+              }
+            }
+        }
+        secondaryApiKey.isNotBlank() -> {
+          callSecondaryNonStreaming(secondaryApiKey.trim(), "Be concise (<=120 words).", prompt)
+        }
+        else -> error("Add an API key in AI & Settings for AI Explain.")
+      }
+    }
+  }
+
   /**
    * Verifies that a user-entered Fallback Cloud AI key is valid.
    */
   suspend fun verifySecondaryKey(apiKey: String): Result<String> = withContext(Dispatchers.IO) {
     runCatching {
       require(apiKey.isNotBlank()) { "Fallback AI key is blank" }
-      val body = JSONObject().apply {
-        put("model", SECONDARY_MODEL)
-        put(
-          "messages",
-          JSONArray().put(
-            JSONObject().apply {
-              put("role", "user")
-              put("content", "Reply with OK.")
-            },
-          ),
-        )
-        put("max_tokens", 10)
-        put("stream", false)
-      }
-      val request = Request.Builder()
-        .url(SECONDARY_CHAT_URL)
-        .addHeader("Authorization", "Bearer ${apiKey.trim()}")
-        .addHeader("Content-Type", "application/json")
-        .post(body.toString().toRequestBody(JSON_MEDIA))
-        .build()
-      httpClient.newCall(request).execute().use { response ->
-        val raw = response.body?.string().orEmpty()
-        if (!response.isSuccessful) {
-          error("Fallback AI HTTP ${response.code}: ${raw.take(180)}")
-        }
-        "Fallback Cloud AI verified"
-      }
+      callSecondaryNonStreaming(apiKey.trim(), "Reply briefly.", "Reply with OK.")
+      "Fallback Cloud AI verified"
     }
   }
 
@@ -521,6 +557,7 @@ class RealtimeAiStreamClient(
     apiKey: String,
     systemPrompt: String,
     userQuestion: String,
+    maxWords: Int,
     emit: suspend (AiStreamEvent) -> Unit,
   ) {
     val bodyJson = JSONObject().apply {
@@ -584,15 +621,15 @@ class RealtimeAiStreamClient(
           while (reader.readLine().also { line = it } != null) {
             val chunk = parsePrimarySseLine(line ?: continue) ?: continue
             sources.addAll(chunk.groundingSources)
-            if (chunk.text.isNotEmpty() && countWords(accumulated.toString()) < MAX_WORDS) {
+            if (chunk.text.isNotEmpty() && countWords(accumulated.toString()) < maxWords) {
               accumulated.append(chunk.text)
-              val capped = enforceWordLimit(accumulated.toString(), MAX_WORDS)
+              val capped = enforceWordLimit(accumulated.toString(), maxWords)
               emit(AiStreamEvent.Delta(chunk.text, capped))
             }
           }
         }
       }
-      enforceWordLimit(accumulated.toString(), MAX_WORDS).also {
+      enforceWordLimit(accumulated.toString(), maxWords).also {
         if (it.isBlank()) error("Empty SSE output")
       }
     }
@@ -605,7 +642,7 @@ class RealtimeAiStreamClient(
       val text = nonStreamWithSearch.getOrElse {
         generateGroundedContent(apiKey, combinedPrompt, useSearchGrounding = false).getOrThrow()
       }
-      val capped = enforceWordLimit(text, MAX_WORDS)
+      val capped = enforceWordLimit(text, maxWords)
       if (!emittedMetadata) {
         emit(
           AiStreamEvent.Metadata(
@@ -633,6 +670,7 @@ class RealtimeAiStreamClient(
     apiKey: String,
     systemPrompt: String,
     userQuestion: String,
+    maxWords: Int,
     emit: suspend (AiStreamEvent) -> Unit,
   ) {
     val bodyJson = JSONObject().apply {
@@ -644,7 +682,7 @@ class RealtimeAiStreamClient(
           .put(JSONObject().put("role", "user").put("content", userQuestion)),
       )
       put("temperature", 0.3)
-      put("max_tokens", 500)
+      put("max_tokens", if (maxWords > 250) 1400 else 550)
       put("stream", true)
     }
 
@@ -678,22 +716,22 @@ class RealtimeAiStreamClient(
           var line: String?
           while (reader.readLine().also { line = it } != null) {
             val delta = parseSecondarySseLine(line ?: continue) ?: continue
-            if (countWords(accumulated.toString()) < MAX_WORDS) {
+            if (countWords(accumulated.toString()) < maxWords) {
               accumulated.append(delta)
-              val capped = enforceWordLimit(accumulated.toString(), MAX_WORDS)
+              val capped = enforceWordLimit(accumulated.toString(), maxWords)
               emit(AiStreamEvent.Delta(delta, capped))
             }
           }
         }
       }
-      enforceWordLimit(accumulated.toString(), MAX_WORDS).also {
+      enforceWordLimit(accumulated.toString(), maxWords).also {
         if (it.isBlank()) error("Empty fallback SSE output")
       }
     }
 
     val finalText = sseResult.getOrElse {
       val nonStream = callSecondaryNonStreaming(apiKey, systemPrompt, userQuestion)
-      val capped = enforceWordLimit(nonStream, MAX_WORDS)
+      val capped = enforceWordLimit(nonStream, maxWords)
       if (!emittedMetadata) {
         emit(
           AiStreamEvent.Metadata(
@@ -721,42 +759,54 @@ class RealtimeAiStreamClient(
     systemPrompt: String,
     userQuestion: String,
   ): String {
-    val bodyJson = JSONObject().apply {
-      put("model", SECONDARY_MODEL)
-      put(
-        "messages",
-        JSONArray()
-          .put(JSONObject().put("role", "system").put("content", systemPrompt))
-          .put(JSONObject().put("role", "user").put("content", userQuestion)),
-      )
-      put("temperature", 0.3)
-      put("max_tokens", 1200)
-      put("stream", false)
-    }
-    val request = Request.Builder()
-      .url(SECONDARY_CHAT_URL)
-      .addHeader("Authorization", "Bearer $apiKey")
-      .addHeader("Content-Type", "application/json")
-      .post(bodyJson.toString().toRequestBody(JSON_MEDIA))
-      .build()
-    httpClient.newCall(request).execute().use { response ->
-      val raw = response.body?.string().orEmpty()
-      if (!response.isSuccessful) {
-        error("HTTP ${response.code} (${raw.take(160)})")
+    var lastError = "Fallback AI failed"
+    for (modelId in SECONDARY_MODELS) {
+      val bodyJson = JSONObject().apply {
+        put("model", modelId)
+        put(
+          "messages",
+          JSONArray()
+            .put(JSONObject().put("role", "system").put("content", systemPrompt))
+            .put(JSONObject().put("role", "user").put("content", userQuestion)),
+        )
+        put("temperature", 0.3)
+        put("max_tokens", 1400)
+        put("stream", false)
       }
-      val root = JSONObject(raw)
-      val choices = root.optJSONArray("choices") ?: error("No choices in fallback response")
-      val msg = choices.getJSONObject(0).optJSONObject("message") ?: error("Missing message")
-      return msg.optString("content").trim().ifEmpty { error("Empty fallback message") }
+      val request = Request.Builder()
+        .url(SECONDARY_CHAT_URL)
+        .addHeader("Authorization", "Bearer $apiKey")
+        .addHeader("Content-Type", "application/json")
+        .post(bodyJson.toString().toRequestBody(JSON_MEDIA))
+        .build()
+      httpClient.newCall(request).execute().use { response ->
+        val raw = response.body?.string().orEmpty()
+        if (!response.isSuccessful) {
+          lastError = "HTTP ${response.code} (${raw.take(160)})"
+          if (response.code in listOf(404, 410)) return@use
+          error(lastError)
+        }
+        val root = JSONObject(raw)
+        val choices = root.optJSONArray("choices") ?: error("No choices in fallback response")
+        val msg = choices.getJSONObject(0).optJSONObject("message") ?: error("Missing message")
+        return msg.optString("content").trim().ifEmpty { error("Empty fallback message") }
+      }
     }
+    error(lastError)
   }
 
   private fun buildGroundedSystemPrompt(
     pageContext: String,
     today: LocalDate,
+    researchMode: DeepResearchMode = DeepResearchMode.CONCISE,
   ): String {
+    val depthRule = if (researchMode == DeepResearchMode.DEEP_RESEARCH) {
+      "3. DEEP RESEARCH MODE (<=520 words): Structure with (a) Core Statutory Rule & Nov 2026 Update, (b) BHEL ET (HR) & CWC/CONCOR Exam Trap, (c) Practical Formula/Comparison, (d) Verified Sources."
+    } else {
+      "3. Be strictly concise: NEVER exceed 200 words. Use short bullet points or 2–3 crisp sentences."
+    }
     return """
-      You are an expert Indian HR, Payroll & Labour Law assistant.
+      You are an expert Indian HR, Payroll & Labour Law assistant for BHEL ET (HR), CWC PG-Level HR, and CONCOR MT (P&A) prep.
       Current date: $today.
       Active handbook page context (Nov 2026 edition):
       $pageContext
@@ -764,7 +814,7 @@ class RealtimeAiStreamClient(
       Rules:
       1. Ground your answer in the active page context and verify any post-November 2026 changes with live web search when available.
       2. Reflect current post-Nov-2026 Indian law: 4 Labour Codes in force since 21 Nov 2025; PF/EPS/EDLI ceiling ₹25,000 (from 17 Sep 2026); ESIC ceiling ₹21,000; Income-tax Act 2025 (Form 130, Form 138, Section 392); DPDP Rules Nov 2025 (core duties 13 May 2027).
-      3. Be strictly concise: NEVER exceed 200 words. Use short bullet points or 2–3 crisp sentences.
+      $depthRule
     """.trimIndent()
   }
 }

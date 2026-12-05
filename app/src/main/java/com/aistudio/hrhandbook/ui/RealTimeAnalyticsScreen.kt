@@ -224,7 +224,18 @@ fun RealTimeAnalyticsScreen(
                 )
               }
               Spacer(Modifier.height(10.dp))
-              ScoreTrendLineCanvas(points = filteredHistory, palette = palette)
+              if (filteredHistory.isEmpty()) {
+                OutlinedButton(
+                  onClick = {
+                    onLogMockAttempt("CONCOR Past Paper", ExamTrack.CONCOR.name, 49.25f, 100f, 27, 83)
+                  },
+                  modifier = Modifier.fillMaxWidth(),
+                ) {
+                  Text("Plot CONCOR Baseline (49.25/100)", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
+              } else {
+                ScoreTrendLineCanvas(points = filteredHistory, palette = palette)
+              }
               Spacer(Modifier.height(6.dp))
               Text(
                 text = if (filteredHistory.isEmpty()) {
@@ -255,7 +266,7 @@ fun RealTimeAnalyticsScreen(
                 val readInPart = partPages.count { (it.pageNumber - 1) in state.readPages }
                 val ratio = if (partPages.isEmpty()) 0f else readInPart.toFloat() / partPages.size
                 PartProgressBarRow(
-                  label = "Part ${part.code} · ${part.title}",
+                  label = "${part.code} · ${part.title}",
                   fraction = ratio,
                   countLabel = "$readInPart/${partPages.size}p",
                   palette = palette,

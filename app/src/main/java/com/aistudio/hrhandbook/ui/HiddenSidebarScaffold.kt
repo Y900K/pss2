@@ -485,12 +485,11 @@ private fun SidebarContent(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isActive) palette.onAccentContainer else palette.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                   )
                   Text(
-                    text = "Part ${sec.part.code} · pp.${sec.startPage}–${sec.endPage}",
+                    text = "${sec.part.code} · pp.${sec.startPage}–${sec.endPage}",
                     fontSize = 10.sp,
                     color = palette.onSurfaceMuted,
                     maxLines = 1,

@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aistudio.hrhandbook.BuildConfig
+import com.aistudio.hrhandbook.ai.RealtimeAiStreamClient
 import com.aistudio.hrhandbook.data.ConcorPastPaperCatalog
 import com.aistudio.hrhandbook.data.ExamTrack
 import com.aistudio.hrhandbook.data.HandbookQuizAndFlashcards
@@ -78,6 +79,9 @@ fun FlashcardsAndQuizScreen(
   selectedExamTrack: ExamTrack,
   seenQuestionIds: Set<String>,
   palette: ReaderThemePalette,
+  aiClient: RealtimeAiStreamClient,
+  primaryApiKey: String,
+  secondaryApiKey: String,
   onOpenSidebar: () -> Unit,
   onRecordMockAttempt: (label: String, examCode: String, score: Float, maxScore: Float, accuracyPct: Int, negativeLoss: Float, correct: Int, total: Int) -> Unit,
   onMarkQuestionsSeen: (Set<String>) -> Unit,
@@ -140,7 +144,7 @@ fun FlashcardsAndQuizScreen(
         ),
         title = {
           Text(
-            text = "Practice & Flashcards (${selectedExamTrack.shortLabel})",
+            text = "Practice",
             fontSize = 17.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -422,6 +426,9 @@ fun FlashcardsAndQuizScreen(
           textScale = textScale,
           selectedExamTrack = selectedExamTrack,
           palette = palette,
+          aiClient = aiClient,
+          primaryApiKey = primaryApiKey,
+          secondaryApiKey = secondaryApiKey,
           onRecordMockAttempt = onRecordMockAttempt,
           modifier = Modifier.weight(1f),
         )
@@ -693,13 +700,19 @@ private fun ConcorPastPaperReviewContent(
   textScale: Float,
   selectedExamTrack: ExamTrack,
   palette: ReaderThemePalette,
+  aiClient: RealtimeAiStreamClient,
+  primaryApiKey: String,
+  secondaryApiKey: String,
   onRecordMockAttempt: (label: String, examCode: String, score: Float, maxScore: Float, accuracyPct: Int, negativeLoss: Float, correct: Int, total: Int) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val scope = rememberCoroutineScope()
   var reattemptMode by remember { mutableStateOf(false) }
   var recoverySubmitted by remember { mutableStateOf(false) }
   var baselineLogged by remember { mutableStateOf(false) }
   val recoveryAnswers = remember { mutableStateMapOf<Int, Int>() }
+  val aiExplanations = remember { mutableStateMapOf<Int, String>() }
+  var loadingAiQ by remember { mutableStateOf<Int?>(null) }
   val items = ConcorPastPaperCatalog.mistakeRecoveryItems
 
   LazyColumn(
@@ -899,6 +912,39 @@ private fun ConcorPastPaperReviewContent(
               fontSize = (11.5f * textScale).sp,
               color = palette.accent,
             )
+            val aiExp = aiExplanations[item.qNumber]
+            if (aiExp != null) {
+              Text(
+                text = "AI Coach: $aiExp",
+                fontSize = (11.5f * textScale).sp,
+                color = palette.onSurface,
+              )
+            } else {
+              OutlinedButton(
+                enabled = loadingAiQ != item.qNumber,
+                onClick = {
+                  scope.launch {
+                    loadingAiQ = item.qNumber
+                    aiExplanations[item.qNumber] = aiClient.explainMcqWithAi(
+                      question = item.question,
+                      correctOption = item.options[item.correctIndex],
+                      chosenOption = item.userChosenIndex?.let { item.options.getOrNull(it) },
+                      examTrackLabel = selectedExamTrack.label,
+                      primaryApiKey = primaryApiKey,
+                      secondaryApiKey = secondaryApiKey,
+                    ).getOrElse { it.message ?: "Add API key in Settings for AI Explain." }
+                    loadingAiQ = null
+                  }
+                },
+              ) {
+                Text(
+                  text = if (loadingAiQ == item.qNumber) "Explaining…" else "AI Explain (BHEL/CONCOR)",
+                  fontSize = 11.sp,
+                  maxLines = 1,
+                  softWrap = false,
+                )
+              }
+            }
           }
         }
       }

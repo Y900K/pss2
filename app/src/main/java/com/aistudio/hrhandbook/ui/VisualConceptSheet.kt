@@ -106,7 +106,7 @@ fun VisualConceptSheet(
               overflow = TextOverflow.Ellipsis,
             )
             Text(
-              text = "Part ${tocSection.part.code} · pp. ${tocSection.startPage}–${tocSection.endPage}",
+              text = "${tocSection.part.code} · pp. ${tocSection.startPage}–${tocSection.endPage}",
               fontSize = 11.sp,
               color = palette.onSurfaceMuted,
               maxLines = 1,

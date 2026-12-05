@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -145,14 +146,29 @@ fun CommandCenterScreen(
           .fillMaxSize()
           .padding(horizontal = 16.dp, vertical = 10.dp),
       ) {
-        // 1. Hero 1-Tap Continue Reading Card
+        // 1. Hero 1-Tap Continue Reading Card (with subtle 3D depth)
         item {
           Surface(
             shape = RoundedCornerShape(18.dp),
             color = palette.accentContainer,
-            modifier = Modifier.fillMaxWidth(),
+            tonalElevation = 3.dp,
+            shadowElevation = 4.dp,
+            modifier = Modifier
+              .fillMaxWidth()
+              .graphicsLayer {
+                rotationX = 2.5f
+                cameraDistance = 16f * density
+              },
           ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(16.dp)) {
+              FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                CompactBadge("BHEL ET (HR): APPLIED", palette)
+                CompactBadge("CWC PG: APPLIED", palette)
+                CompactBadge("CONCOR: 49.25", palette)
+              }
               Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -186,25 +202,21 @@ fun CommandCenterScreen(
               ) {
                 Button(
                   onClick = { onContinueReading(activePageIndex) },
-                  modifier = Modifier.weight(1.3f).fillMaxHeight(),
+                  modifier = Modifier.weight(1f).fillMaxHeight(),
                 ) {
-                  Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null)
-                  Spacer(Modifier.width(6.dp))
-                  Text("Continue PDF", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                  Text("Read", maxLines = 1, softWrap = false)
                 }
                 OutlinedButton(
                   onClick = onOpenVisuals,
                   modifier = Modifier.weight(1f).fillMaxHeight(),
                 ) {
-                  Icon(Icons.Default.GraphicEq, contentDescription = null)
-                  Spacer(Modifier.width(4.dp))
-                  Text("Visuals", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                  Text("Visuals", maxLines = 1, softWrap = false)
                 }
                 OutlinedButton(
                   onClick = onOpenChatbot,
-                  modifier = Modifier.weight(0.9f).fillMaxHeight(),
+                  modifier = Modifier.weight(1f).fillMaxHeight(),
                 ) {
-                  Text("AI", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                  Text("AI Tutor", maxLines = 1, softWrap = false)
                 }
               }
             }

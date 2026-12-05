@@ -48,6 +48,7 @@ import com.aistudio.hrhandbook.ui.ReaderThemeFilters
 import com.aistudio.hrhandbook.ui.RealTimeAnalyticsScreen
 import com.aistudio.hrhandbook.ui.VisualConceptSheet
 import com.aistudio.hrhandbook.ui.WarmDimmerOverlay
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -127,6 +128,13 @@ class MainActivity : ComponentActivity() {
               activeScanWorkId = null
             }
           }
+      }
+
+      LaunchedEffect(isScanningIntel) {
+        if (isScanningIntel) {
+          delay(45_000L)
+          isScanningIntel = false
+        }
       }
 
       LaunchedEffect(openIntelFromNotification) {
@@ -273,6 +281,9 @@ class MainActivity : ComponentActivity() {
                   selectedExamTrack = state.selectedExamTrack,
                   seenQuestionIds = state.seenQuestionIds,
                   palette = palette,
+                  aiClient = aiClient,
+                  primaryApiKey = primaryKey,
+                  secondaryApiKey = secondaryKey,
                   onOpenSidebar = { scope.launch { drawerState.open() } },
                   onRecordMockAttempt = { label, examCode, score, maxScore, acc, negLoss, correct, total ->
                     scope.launch {

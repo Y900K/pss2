@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import com.aistudio.hrhandbook.ai.AiGeneratedMcq
 import com.aistudio.hrhandbook.ai.AiProvider
 import com.aistudio.hrhandbook.ai.AiStreamEvent
+import com.aistudio.hrhandbook.ai.DeepResearchMode
 import com.aistudio.hrhandbook.ai.RealtimeAiStreamClient
 import com.aistudio.hrhandbook.data.ChatSavedMessage
 import com.aistudio.hrhandbook.data.ChatSessionRecord
@@ -127,6 +128,7 @@ fun CompactChatbotSheet(
   var input by remember { mutableStateOf("") }
   var isStreaming by remember { mutableStateOf(false) }
   var showHistoryPanel by remember { mutableStateOf(false) }
+  var researchMode by remember { mutableStateOf(DeepResearchMode.CONCISE) }
 
   var aiQuizMcqs by remember { mutableStateOf<List<AiGeneratedMcq>>(emptyList()) }
   var aiQuizBusy by remember { mutableStateOf(false) }
@@ -189,6 +191,7 @@ fun CompactChatbotSheet(
         activePageIndex = activePageIndex,
         primaryApiKey = primaryApiKey,
         secondaryApiKey = secondaryApiKey,
+        researchMode = researchMode,
       ).collect { event ->
         when (event) {
           is AiStreamEvent.Metadata -> {
@@ -388,8 +391,30 @@ fun CompactChatbotSheet(
       ) {
         val prompts = listOf(
           "Summarize this page",
-          "PSU exam trap here",
+          "BHEL ET (HR) trap here",
           "Latest Nov 2026 rule",
+        )
+        AssistChip(
+          onClick = {
+            researchMode = if (researchMode == DeepResearchMode.CONCISE) {
+              DeepResearchMode.DEEP_RESEARCH
+            } else {
+              DeepResearchMode.CONCISE
+            }
+          },
+          colors = AssistChipDefaults.assistChipColors(
+            containerColor = if (researchMode == DeepResearchMode.DEEP_RESEARCH) palette.accentContainer else palette.surfaceVariant,
+            labelColor = if (researchMode == DeepResearchMode.DEEP_RESEARCH) palette.onAccentContainer else palette.onSurface,
+          ),
+          label = {
+            Text(
+              text = researchMode.label,
+              fontSize = 12.sp,
+              maxLines = 1,
+              softWrap = false,
+              overflow = TextOverflow.Ellipsis,
+            )
+          },
         )
         prompts.forEach { prompt ->
           AssistChip(

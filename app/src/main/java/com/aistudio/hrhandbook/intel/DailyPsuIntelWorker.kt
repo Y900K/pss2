@@ -39,6 +39,7 @@ data class PsuTargetCountdown(
   val targetDate: LocalDate?,
   val daysRemaining: Long?,
   val statusLabel: String,
+  val applicationStatus: String = "Watch",
 )
 
 /**
@@ -62,13 +63,15 @@ object DailyPsuIntelPrompt {
         milestone = "Target Date: 11 Dec 2026",
         targetDate = EXIM_MT_DATE,
         today = today,
+        applicationStatus = "TARGET",
       ),
       buildDatedTarget(
         organization = "BHEL",
-        role = "Engineer/Executive Trainee & ST (HR)",
+        role = "ET (HR) — Applied",
         milestone = "Milestone 1: 28 Dec 2026",
         targetDate = BHEL_PHASE1_DATE,
         today = today,
+        applicationStatus = "APPLIED",
       ),
       buildDatedTarget(
         organization = "BHEL",
@@ -76,22 +79,25 @@ object DailyPsuIntelPrompt {
         milestone = "Milestone 2: 27 Jan 2027",
         targetDate = BHEL_PHASE2_DATE,
         today = today,
+        applicationStatus = "APPLIED",
       ),
       PsuTargetCountdown(
         organization = "CWC (Central Warehousing Corp)",
-        role = "Assistant Manager & Junior Executive (HR/Pers.)",
-        milestone = "Portal Watch",
+        role = "Post-Graduate HR / AM-MT — Applied",
+        milestone = "Admit Card & Exam Date Watch",
         targetDate = null,
         daysRemaining = null,
         statusLabel = "Watch CWC Careers",
+        applicationStatus = "APPLIED (PG)",
       ),
       PsuTargetCountdown(
         organization = "CONCOR",
         role = "Management Trainee (P&A / HR)",
-        milestone = "Portal Watch",
+        milestone = "Exam Given · 49.25/100 · Result Watch",
         targetDate = null,
         daysRemaining = null,
-        statusLabel = "Watch CONCOR Careers",
+        statusLabel = "Watch CONCOR Result",
+        applicationStatus = "GIVEN (49.25)",
       ),
     )
   }
@@ -102,6 +108,7 @@ object DailyPsuIntelPrompt {
     milestone: String,
     targetDate: LocalDate,
     today: LocalDate,
+    applicationStatus: String = "Watch",
   ): PsuTargetCountdown {
     val days = ChronoUnit.DAYS.between(today, targetDate)
     val label = when {
@@ -117,18 +124,21 @@ object DailyPsuIntelPrompt {
       targetDate = targetDate,
       daysRemaining = days,
       statusLabel = label,
+      applicationStatus = applicationStatus,
     )
   }
 
   fun buildLiveScanPrompt(today: LocalDate = LocalDate.now()): String {
     val countdownSummary = computeTargetCountdowns(today).joinToString("\n") { target ->
-      "- ${target.organization} (${target.role}): ${target.milestone} -> ${target.statusLabel}"
+      "- [${target.applicationStatus}] ${target.organization} (${target.role}): ${target.milestone} -> ${target.statusLabel}"
     }
     return """
-      Today is $today. Run a live Google Search scan (last 24 hours) for Indian PSU / CPSE / Development Bank HR, Personnel & Administration (P&A), and Industrial Relations recruitments.
+      Today is $today. Run a live Google Search scan (last 24–48 hours) for:
+      (A) Updates on the candidate's APPLIED posts: BHEL ET (HR) admit card / exam date / syllabus notices, CWC Post-Graduate HR / AM-MT shortlist or exam date, and CONCOR MT (P&A) result / cutoff updates.
+      (B) New similar PG-level Indian PSU / CPSE / Development Bank HR, Personnel & Administration (P&A), and Industrial Relations recruitments (e.g., NTPC, Coal India, AAI, Exim Bank, ONGC, IOCL, GAIL, SAIL, BEL, HAL, PGCIL).
 
       STRICT ELIGIBILITY & EXCLUSION FILTER:
-      - INCLUDE ONLY: Full-time regular Executive / Management Trainee / Officer HR openings requiring 0 to 1.5 years experience, accepting either no external test score OR UGC NET Dec 2025 score.
+      - INCLUDE ONLY: Full-time regular Executive / Management Trainee / Officer HR openings for MBA(HR)/PG-HR requiring 0 to 1.5 years experience, accepting either no external test score OR UGC NET Dec 2025 score.
       - EXCLUDE: GATE-only recruitments, UGC NET June 2026+ requirements, internships, apprentices (NAPS/NATS), fixed-term/contractual/off-roll roles, and clerical/non-executive posts.
 
       OUTPUT FORMAT RULES (MANDATORY):
@@ -409,10 +419,13 @@ class DailyPsuIntelWorker(
       null
     }
 
-    val title = if (briefing.newOpeningsCount > 0) {
-      "PSU HR Intel: ${briefing.newOpeningsCount} Opening(s) Found"
-    } else {
-      "Daily PSU HR Intel (08:00 AM)"
+    val hasAppliedAlert = briefing.targetTracker.contains("admit", ignoreCase = true) ||
+      briefing.targetTracker.contains("result", ignoreCase = true) ||
+      briefing.targetTracker.contains("shortlist", ignoreCase = true)
+    val title = when {
+      briefing.newOpeningsCount > 0 -> "PSU HR Match: ${briefing.newOpeningsCount} New Opening(s)"
+      hasAppliedAlert -> "Applied Post Alert (BHEL / CWC / CONCOR)"
+      else -> "Daily PSU HR Intel (08:00 AM)"
     }
 
     val notification = NotificationCompat.Builder(applicationContext, NOTIFICATION_CHANNEL_ID)
@@ -420,7 +433,13 @@ class DailyPsuIntelWorker(
       .setContentTitle(title)
       .setContentText(briefing.openingLine)
       .setStyle(NotificationCompat.BigTextStyle().bigText("${briefing.openingLine}\n${briefing.targetTracker}"))
-      .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+      .setPriority(
+        if (briefing.newOpeningsCount > 0 || hasAppliedAlert) {
+          NotificationCompat.PRIORITY_HIGH
+        } else {
+          NotificationCompat.PRIORITY_DEFAULT
+        },
+      )
       .setAutoCancel(true)
       .apply {
         if (pendingIntent != null) setContentIntent(pendingIntent)

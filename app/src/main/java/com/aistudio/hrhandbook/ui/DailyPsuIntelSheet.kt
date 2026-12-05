@@ -59,7 +59,7 @@ fun DailyPsuIntelScreen(
   val activeBriefing = briefing ?: remember {
     DailyPsuIntelPrompt.buildOfflineFallbackBriefing(
       today = LocalDate.now(),
-      reason = "Tap 'Run Scan Now' for a live Cloud AI Search PSU HR scan.",
+      reason = "Tap 'Run Scan Now' for a live Cloud AI Search PSU HR scan",
     )
   }
 
@@ -210,7 +210,10 @@ fun DailyPsuIntelScreen(
                   verticalAlignment = Alignment.CenterVertically,
                   modifier = Modifier.padding(10.dp),
                 ) {
-                  Column(modifier = Modifier.weight(1f)) {
+                  Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                      CompactBadge(target.applicationStatus, palette)
+                    }
                     Text(
                       text = "${target.organization} — ${target.role}",
                       fontSize = 12.sp,
